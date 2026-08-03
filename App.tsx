@@ -45,12 +45,19 @@ const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6'];
 const StatsCard = ({ title, value, icon: Icon, trend, color, subText }: any) => (
   <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 flex items-start justify-between gap-3 hover:shadow-md transition-shadow">
     <div className="min-w-0 flex-1">
-      <p className="text-slate-500 text-sm font-medium mb-1 truncate">{title}</p>
+      <div className="flex items-center gap-2 mb-1">
+        <p className="text-slate-500 text-sm font-medium truncate">{title}</p>
+        {trend && (
+          <span className={`text-xs font-bold px-2 py-0.5 rounded-md ${
+            trend.startsWith('+') ? 'bg-emerald-50 text-emerald-600 border border-emerald-200' : 'bg-rose-50 text-rose-600 border border-rose-200'
+          }`}>
+            {trend}
+          </span>
+        )}
+      </div>
       <h3 className="text-2xl font-bold text-slate-800">{value}</h3>
-      {trend && (
-        <p className={`text-xs mt-2 font-semibold whitespace-nowrap truncate ${trend.startsWith('+') ? 'text-emerald-500' : 'text-rose-500'}`}>
-          {trend} {subText && <span className="text-slate-400 font-normal ml-1">{subText}</span>}
-        </p>
+      {subText && (
+        <p className="text-xs mt-1 text-slate-400 font-normal">{subText}</p>
       )}
     </div>
     <div className={`p-3 rounded-xl ${color} flex-shrink-0`}>
