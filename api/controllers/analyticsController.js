@@ -51,6 +51,7 @@ export const getSummary = async (req, res) => {
         const [
             totalUsers,
             premiumUsers,
+            rangePremiumUsers,
             platformCounts,
             genderCounts,
             todaySolvedCases,
@@ -64,6 +65,9 @@ export const getSummary = async (req, res) => {
 
             // Premium users count
             users.countDocuments({ isPremium: true }),
+
+            // Premium users count in selected date range
+            users.countDocuments({ isPremium: true, createdAt: { $gte: startDate } }),
 
             // Platform distribution
             users.aggregate([
@@ -180,6 +184,7 @@ export const getSummary = async (req, res) => {
             totalUsers,
             rangeUsers,
             premiumUsers,
+            rangePremiumUsers,
             todaySolvedCases,
             conversionRate,
             platformSplit,

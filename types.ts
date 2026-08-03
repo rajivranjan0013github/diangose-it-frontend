@@ -75,6 +75,7 @@ export interface AnalyticsSummary {
   totalUsers: number;
   rangeUsers?: number;
   premiumUsers: number;
+  rangePremiumUsers?: number;
   todaySolvedCases: number;
   conversionRate: number;
   platformSplit: { name: string; value: number }[];

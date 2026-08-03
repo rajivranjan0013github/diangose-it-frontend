@@ -634,7 +634,13 @@ export default function App() {
                     color="bg-indigo-600"
                   />
                   <StatsCard title="Today's Solved" value={summary.todaySolvedCases} icon={CheckCircle2} color="bg-emerald-500" />
-                  <StatsCard title="Premium Tier" value={summary.premiumUsers} icon={Crown} color="bg-amber-500" />
+                  <StatsCard
+                    title="Premium Tier"
+                    value={summary.premiumUsers}
+                    trend={`+${(summary.rangePremiumUsers ?? 0).toLocaleString()}`}
+                    icon={Crown}
+                    color="bg-amber-500"
+                  />
                   <StatsCard title="Conversion" value={`${summary.conversionRate}%`} icon={TrendingUp} color="bg-rose-500" />
                 </div>
 
