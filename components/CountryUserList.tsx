@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Search, Users, Crown, Smartphone, Loader2, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { User } from '../types';
-import { fetchPaginatedUsers } from '../api';
+import { fetchPaginatedUsers, formatJoinedDate } from '../api';
 
 interface CountryUserListProps {
   onUserClick: (userId: string) => void;
@@ -220,14 +220,8 @@ export const CountryUserList: React.FC<CountryUserListProps> = ({ onUserClick })
                       </span>
                     </td>
                     <td className="py-3 px-4 text-xs font-bold text-indigo-600">{(u as any).casesPlayed || 0}</td>
-                    <td className="py-3 px-4 text-xs text-slate-500 font-medium">
-                      {new Date(u.createdAt).toLocaleString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        hour12: true
-                      })}
+                    <td className="py-3 px-4 text-xs text-slate-500 font-medium" title={new Date(u.createdAt).toLocaleString()}>
+                      {formatJoinedDate(u.createdAt)}
                     </td>
                     <td className="py-3 px-4">
                       {u.isPremium ? (

@@ -37,7 +37,7 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, AreaChart, Area, BarChart, Bar, ReferenceLine
 } from 'recharts';
-import { fetchSummary, fetchRecentUsers, fetchPaginatedUsers, PaginatedUsersResponse, fetchUserDetails, sendNotification, sendNotificationByTopic, fetchCases, fetchCategories, fetchCasesByCategory, fetchActiveUsersByDate, fetchActiveQuizUsersByDate, ActiveUsersByDateResponse, fetchDemographyData, DemographyData } from './api';
+import { fetchSummary, fetchRecentUsers, fetchPaginatedUsers, PaginatedUsersResponse, fetchUserDetails, sendNotification, sendNotificationByTopic, fetchCases, fetchCategories, fetchCasesByCategory, fetchActiveUsersByDate, fetchActiveQuizUsersByDate, ActiveUsersByDateResponse, fetchDemographyData, DemographyData, formatJoinedDate } from './api';
 import { TimeRange, AnalyticsSummary, User, UserDetails, Case, Category, SendNotificationRequest } from './types';
 import { GlobalReach } from './components/GlobalReach';
 import { CountryUserList } from './components/CountryUserList';
@@ -568,8 +568,8 @@ export default function App() {
           <nav className="space-y-1">
             {[
               { id: 'overview', path: '/', icon: LayoutDashboard, label: 'Analytics Hub' },
-              { id: 'globalreach', path: '/global-reach', icon: Globe, label: 'Demography' },
               { id: 'userlist', path: '/users', icon: List, label: 'User List' },
+              { id: 'globalreach', path: '/global-reach', icon: Globe, label: 'Demography' },
               { id: 'cases', path: '/cases', icon: Library, label: 'Cases' },
             ].map((item) => (
               <button
@@ -1076,14 +1076,8 @@ export default function App() {
                             <td className="py-3 px-4">
                               <span className="text-sm font-bold text-indigo-600">{(u as any).casesPlayed || 0}</span>
                             </td>
-                             <td className="py-3 px-4 text-xs font-medium text-slate-500">
-                                {new Date(u.createdAt).toLocaleString('en-US', {
-                                  month: 'short',
-                                  day: 'numeric',
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                  hour12: true
-                                })}
+                             <td className="py-3 px-4 text-xs font-medium text-slate-500" title={new Date(u.createdAt).toLocaleString()}>
+                                {formatJoinedDate(u.createdAt)}
                              </td>
                             <td className="py-3 px-4">
                               {u.isPremium ? (

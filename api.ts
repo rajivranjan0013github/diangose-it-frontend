@@ -221,3 +221,36 @@ export const fetchDemographyData = async (range?: DateRangeParam): Promise<Demog
     }
     return response.json();
 };
+
+export const formatJoinedDate = (dateString: string | Date): string => {
+    if (!dateString) return 'N/A';
+    const date = new Date(dateString);
+    if (isNaN(date.getTime())) return 'N/A';
+
+    const now = new Date();
+    const diffInMs = now.getTime() - date.getTime();
+
+    // Within the last 24 hours
+    if (diffInMs >= 0 && diffInMs < 24 * 60 * 60 * 1000) {
+        const diffInSeconds = Math.floor(diffInMs / 1000);
+        const diffInMinutes = Math.floor(diffInSeconds / 60);
+        const diffInHours = Math.floor(diffInMinutes / 60);
+
+        if (diffInSeconds < 60) {
+            return 'Just now';
+        } else if (diffInMinutes < 60) {
+            return `${diffInMinutes} min${diffInMinutes > 1 ? 's' : ''} ago`;
+        } else {
+            return `${diffInHours} hour${diffInHours > 1 ? 's' : ''} ago`;
+        }
+    }
+
+    // After 24 hours: show existing formatted timestamp (e.g. Aug 3, 01:31 AM)
+    return date.toLocaleString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+    });
+};
