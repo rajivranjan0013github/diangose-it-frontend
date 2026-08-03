@@ -26,8 +26,16 @@ const secureFetch = async (url: string, options: RequestInit = {}) => {
     return response;
 };
 
-export const fetchSummary = async (days: number): Promise<AnalyticsSummary> => {
-    const response = await secureFetch(`${API_URL}/summary?days=${days}`);
+export type DateRangeParam = number | { startDate: string; endDate: string };
+
+export const fetchSummary = async (daysOrRange: DateRangeParam): Promise<AnalyticsSummary> => {
+    let url = `${API_URL}/summary`;
+    if (typeof daysOrRange === 'number') {
+        url += `?days=${daysOrRange}`;
+    } else if (daysOrRange && typeof daysOrRange === 'object' && daysOrRange.startDate && daysOrRange.endDate) {
+        url += `?startDate=${daysOrRange.startDate}&endDate=${daysOrRange.endDate}`;
+    }
+    const response = await secureFetch(url);
     if (!response.ok) {
         throw new Error('Failed to fetch summary');
     }
@@ -67,10 +75,22 @@ export interface PaginatedUsersResponse {
         total: number;
         totalPages: number;
     };
+    stats?: {
+        android: number;
+        ios: number;
+        other: number;
+        premium: number;
+        premiumAndroid: number;
+        premiumIos: number;
+    };
 }
 
-export const fetchPaginatedUsers = async (page: number = 1, limit: number = 10, search: string = ''): Promise<PaginatedUsersResponse> => {
-    const response = await secureFetch(`${API_URL}/users/recent?page=${page}&limit=${limit}&search=${encodeURIComponent(search)}`);
+export const fetchPaginatedUsers = async (page: number = 1, limit: number = 10, search: string = '', country: string = ''): Promise<PaginatedUsersResponse> => {
+    let url = `${API_URL}/users/recent?page=${page}&limit=${limit}&search=${encodeURIComponent(search)}`;
+    if (country) {
+        url += `&country=${encodeURIComponent(country)}`;
+    }
+    const response = await secureFetch(url);
     if (!response.ok) {
         throw new Error('Failed to fetch users');
     }
@@ -176,6 +196,28 @@ export const fetchActiveQuizUsersByDate = async (date: string): Promise<ActiveUs
     const response = await secureFetch(`${API_URL}/quizzes/users-by-date/${date}`);
     if (!response.ok) {
         throw new Error('Failed to fetch active quiz users for date');
+    }
+    return response.json();
+};
+
+export interface DemographyData {
+    countries: { name: string; flag: string; value: number; premiumUsers: number }[];
+    totalUsers: number;
+    premiumUsers: number;
+    conversionRate: number;
+    topMarket: { name: string; flag: string; value: number; premiumUsers: number } | null;
+}
+
+export const fetchDemographyData = async (range?: DateRangeParam): Promise<DemographyData> => {
+    let url = `${API_URL}/users/timezones`;
+    if (typeof range === 'number' && range > 0) {
+        url += `?days=${range}`;
+    } else if (range && typeof range === 'object' && range.startDate && range.endDate) {
+        url += `?startDate=${range.startDate}&endDate=${range.endDate}`;
+    }
+    const response = await secureFetch(url);
+    if (!response.ok) {
+        throw new Error('Failed to fetch demography data');
     }
     return response.json();
 };

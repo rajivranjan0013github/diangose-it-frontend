@@ -35,6 +35,8 @@ export interface User {
   platform: Platform;
   hearts: number;
   timezone: string | null;
+  country?: string;
+  flag?: string;
   referralCode: string;
   createdAt: string;
   updatedAt: string;
@@ -69,6 +71,8 @@ export interface TimezoneData {
   value: number;
   flag?: string;
   premiumUsers?: number;
+  androidUsers?: number;
+  iosUsers?: number;
 }
 
 export interface AnalyticsSummary {

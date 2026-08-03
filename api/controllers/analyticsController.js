@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import connectDB from '../db/connect.js';
 import { sendToToken, sendToTokens, sendToTopic } from '../utils/Notification.js';
-import { groupTimezonesByCountry } from '../utils/countryMapper.js';
+import { groupTimezonesByCountry, getCountryFromTimezone, tzToCountryMap } from '../utils/countryMapper.js';
 
 // Get the native MongoDB collections (no schemas needed, async to ensure DB connection is ready)
 const getCollections = async () => {
@@ -46,9 +46,22 @@ const getStartDate = (days) => {
  */
 export const getSummary = async (req, res) => {
     try {
-        const days = parseInt(req.query.days) || 30;
+        const { days: daysParam, startDate: reqStartDate, endDate: reqEndDate } = req.query;
         const { users, gameplays, quizzattempts } = await getCollections();
-        const startDate = getStartDate(days);
+
+        let startDate, endDate, dateMatchFilter, isCustom = false;
+        let days = parseInt(daysParam) || 30;
+
+        if (reqStartDate && reqEndDate) {
+            isCustom = true;
+            startDate = new Date(`${reqStartDate}T00:00:00.000+05:30`);
+            endDate = new Date(`${reqEndDate}T23:59:59.999+05:30`);
+            dateMatchFilter = { $gte: startDate, $lte: endDate };
+        } else {
+            startDate = getStartDate(days);
+            dateMatchFilter = { $gte: startDate };
+        }
+
         const today = getDateString(new Date());
 
         // Run all queries in parallel for performance
@@ -71,7 +84,7 @@ export const getSummary = async (req, res) => {
             users.countDocuments({ isPremium: true }),
 
             // Premium users count in selected date range
-            users.countDocuments({ isPremium: true, createdAt: { $gte: startDate } }),
+            users.countDocuments({ isPremium: true, createdAt: dateMatchFilter }),
 
             // Platform distribution
             users.aggregate([
@@ -93,7 +106,7 @@ export const getSummary = async (req, res) => {
 
             // User join trend (daily counts for the time range)
             users.aggregate([
-                { $match: { createdAt: { $gte: startDate } } },
+                { $match: { createdAt: dateMatchFilter } },
                 {
                     $group: {
                         _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: '+05:30' } },
@@ -105,7 +118,7 @@ export const getSummary = async (req, res) => {
 
             // Gameplay activity trend with unique users
             gameplays.aggregate([
-                { $match: { startedAt: { $gte: startDate } } },
+                { $match: { startedAt: isCustom ? { $gte: startDate, $lte: endDate } : { $gte: startDate } } },
                 {
                     $group: {
                         _id: { $dateToString: { format: '%Y-%m-%d', date: '$startedAt', timezone: '+05:30' } },
@@ -125,7 +138,7 @@ export const getSummary = async (req, res) => {
 
             // Quiz activity trend (daily counts for the time range)
             quizzattempts.aggregate([
-                { $match: { timestamp: { $gte: startDate } } },
+                { $match: { timestamp: isCustom ? { $gte: startDate, $lte: endDate } : { $gte: startDate } } },
                 {
                     $group: {
                         _id: { $dateToString: { format: '%Y-%m-%d', date: '$timestamp', timezone: '+05:30' } },
@@ -169,9 +182,15 @@ export const getSummary = async (req, res) => {
         ];
 
         // Fill in missing dates for trends
-        const joinTrend = fillMissingDates(joinTrendData, days);
-        const gameplayTrend = fillMissingDatesWithUsers(gameplayTrendData, days);
-        const quizTrend = fillMissingDatesWithUsers(quizTrendData, days);
+        const joinTrend = isCustom
+            ? fillMissingDateRange(joinTrendData, reqStartDate, reqEndDate)
+            : fillMissingDates(joinTrendData, days);
+        const gameplayTrend = isCustom
+            ? fillMissingDateRangeWithUsers(gameplayTrendData, reqStartDate, reqEndDate)
+            : fillMissingDatesWithUsers(gameplayTrendData, days);
+        const quizTrend = isCustom
+            ? fillMissingDateRangeWithUsers(quizTrendData, reqStartDate, reqEndDate)
+            : fillMissingDatesWithUsers(quizTrendData, days);
 
         // Format timezone distribution into Country distribution (All countries)
         const timezoneDistribution = groupTimezonesByCountry(timezoneCounts, 0);
@@ -269,6 +288,7 @@ export const getRecentUsers = async (req, res) => {
         const page = parseInt(req.query.page) || 1;
         const limit = parseInt(req.query.limit) || 15;
         const search = req.query.search || '';
+        const countryFilter = req.query.country || '';
         const skip = (page - 1) * limit;
         const { users, gameplays } = await getCollections();
 
@@ -280,8 +300,18 @@ export const getRecentUsers = async (req, res) => {
                 { email: { $regex: search, $options: 'i' } }
             ];
         }
+        if (countryFilter) {
+            const matchedTzs = Object.entries(tzToCountryMap)
+                .filter(([tz, info]) => info.country.toLowerCase() === countryFilter.toLowerCase())
+                .map(([tz]) => tz);
+            if (matchedTzs.length > 0) {
+                query.timezone = { $in: matchedTzs };
+            } else {
+                query.timezone = { $regex: countryFilter, $options: 'i' };
+            }
+        }
 
-        const [recentUsers, totalCount] = await Promise.all([
+        const [recentUsers, totalCount, platformStats] = await Promise.all([
             users
                 .find(query)
                 .sort({ createdAt: -1 })
@@ -298,8 +328,23 @@ export const getRecentUsers = async (req, res) => {
                     createdAt: 1
                 })
                 .toArray(),
-            users.countDocuments(query)
+            users.countDocuments(query),
+            users.aggregate([
+                { $match: query },
+                {
+                    $group: {
+                        _id: null,
+                        android: { $sum: { $cond: [{ $eq: [{ $toLower: '$platform' }, 'android'] }, 1, 0] } },
+                        ios: { $sum: { $cond: [{ $eq: [{ $toLower: '$platform' }, 'ios'] }, 1, 0] } },
+                        premium: { $sum: { $cond: [{ $eq: ['$isPremium', true] }, 1, 0] } },
+                        premiumAndroid: { $sum: { $cond: [{ $and: [{ $eq: [{ $toLower: '$platform' }, 'android'] }, { $eq: ['$isPremium', true] }] }, 1, 0] } },
+                        premiumIos: { $sum: { $cond: [{ $and: [{ $eq: [{ $toLower: '$platform' }, 'ios'] }, { $eq: ['$isPremium', true] }] }, 1, 0] } }
+                    }
+                }
+            ]).toArray()
         ]);
+
+        const statsObj = platformStats[0] || { android: 0, ios: 0, premium: 0, premiumAndroid: 0, premiumIos: 0 };
 
         // Get gameplay counts for each user
         const userIds = recentUsers.map(u => u._id);
@@ -311,11 +356,20 @@ export const getRecentUsers = async (req, res) => {
         // Create a map for quick lookup
         const countMap = new Map(gameplayCounts.map(g => [g._id.toString(), g.count]));
 
-        // Add casesPlayed to each user
-        const usersWithCases = recentUsers.map(u => ({
-            ...u,
-            casesPlayed: countMap.get(u._id.toString()) || 0
-        }));
+        // Add casesPlayed and country mapping to each user
+        const usersWithCases = recentUsers.map(u => {
+            const countryInfo = getCountryFromTimezone(u.timezone);
+            return {
+                ...u,
+                country: countryInfo.country,
+                flag: countryInfo.flag,
+                casesPlayed: countMap.get(u._id.toString()) || 0
+            };
+        });
+
+        const androidVal = statsObj.android || 0;
+        const iosVal = statsObj.ios || 0;
+        const otherVal = Math.max(0, totalCount - androidVal - iosVal);
 
         res.json({
             users: usersWithCases,
@@ -324,6 +378,14 @@ export const getRecentUsers = async (req, res) => {
                 limit,
                 total: totalCount,
                 totalPages: Math.ceil(totalCount / limit)
+            },
+            stats: {
+                android: androidVal,
+                ios: iosVal,
+                other: otherVal,
+                premium: statsObj.premium || 0,
+                premiumAndroid: statsObj.premiumAndroid || 0,
+                premiumIos: statsObj.premiumIos || 0
             }
         });
     } catch (error) {
@@ -338,21 +400,56 @@ export const getRecentUsers = async (req, res) => {
  */
 export const getTimezoneDistribution = async (req, res) => {
     try {
+        const { days: daysParam, startDate: reqStartDate, endDate: reqEndDate } = req.query;
         const { users } = await getCollections();
 
+        const matchFilter = { timezone: { $ne: null } };
+        let dateQuery = null;
+
+        if (reqStartDate && reqEndDate) {
+            const startDate = new Date(`${reqStartDate}T00:00:00.000+05:30`);
+            const endDate = new Date(`${reqEndDate}T23:59:59.999+05:30`);
+            dateQuery = { $gte: startDate, $lte: endDate };
+            matchFilter.createdAt = dateQuery;
+        } else if (daysParam && parseInt(daysParam) > 0) {
+            dateQuery = { $gte: getStartDate(parseInt(daysParam)) };
+            matchFilter.createdAt = dateQuery;
+        }
+
         const timezones = await users.aggregate([
-            { $match: { timezone: { $ne: null } } },
+            { $match: matchFilter },
             { 
                 $group: { 
                     _id: '$timezone', 
                     count: { $sum: 1 },
-                    premiumCount: { $sum: { $cond: [{ $eq: ['$isPremium', true] }, 1, 0] } }
+                    premiumCount: { $sum: { $cond: [{ $eq: ['$isPremium', true] }, 1, 0] } },
+                    androidCount: { $sum: { $cond: [{ $eq: [{ $toLower: '$platform' }, 'android'] }, 1, 0] } },
+                    iosCount: { $sum: { $cond: [{ $eq: [{ $toLower: '$platform' }, 'ios'] }, 1, 0] } }
                 } 
             },
             { $sort: { count: -1 } }
         ]).toArray();
 
-        res.json(groupTimezonesByCountry(timezones, 0));
+        // Also compute totals for the filtered range
+        const totalUsersInRange = dateQuery
+            ? await users.countDocuments({ createdAt: dateQuery })
+            : await users.countDocuments();
+        const premiumUsersInRange = dateQuery
+            ? await users.countDocuments({ isPremium: true, createdAt: dateQuery })
+            : await users.countDocuments({ isPremium: true });
+
+        const countries = groupTimezonesByCountry(timezones, 0);
+        const conversionRate = totalUsersInRange > 0
+            ? parseFloat(((premiumUsersInRange / totalUsersInRange) * 100).toFixed(1))
+            : 0;
+
+        res.json({
+            countries,
+            totalUsers: totalUsersInRange,
+            premiumUsers: premiumUsersInRange,
+            conversionRate,
+            topMarket: countries[0] || null
+        });
     } catch (error) {
         console.error('Error in getTimezoneDistribution:', error);
         res.status(500).json({ error: 'Failed to fetch timezone distribution' });
@@ -423,6 +520,8 @@ export const getUserDetails = async (req, res) => {
             };
         });
 
+        const countryInfo = getCountryFromTimezone(user.timezone);
+
         res.json({
             user: {
                 _id: user._id,
@@ -432,6 +531,8 @@ export const getUserDetails = async (req, res) => {
                 platform: user.platform,
                 isPremium: user.isPremium,
                 timezone: user.timezone,
+                country: countryInfo.country,
+                flag: countryInfo.flag,
                 createdAt: user.createdAt
             },
             stats: {
@@ -487,6 +588,52 @@ function fillMissingDatesWithUsers(data, days) {
         });
     }
 
+    return result;
+}
+
+function fillMissingDateRange(data, startDateStr, endDateStr) {
+    const result = [];
+    const dataMap = new Map(data.map(d => [d._id, d.count]));
+    const [sY, sM, sD] = startDateStr.split('-').map(Number);
+    const [eY, eM, eD] = endDateStr.split('-').map(Number);
+    const curr = new Date(Date.UTC(sY, sM - 1, sD));
+    const end = new Date(Date.UTC(eY, eM - 1, eD));
+
+    while (curr <= end) {
+        const year = curr.getUTCFullYear();
+        const month = String(curr.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(curr.getUTCDate()).padStart(2, '0');
+        const dateStr = `${year}-${month}-${day}`;
+        result.push({
+            date: dateStr,
+            count: dataMap.get(dateStr) || 0
+        });
+        curr.setUTCDate(curr.getUTCDate() + 1);
+    }
+    return result;
+}
+
+function fillMissingDateRangeWithUsers(data, startDateStr, endDateStr) {
+    const result = [];
+    const dataMap = new Map(data.map(d => [d._id, { count: d.count, uniqueUsers: d.uniqueUsers }]));
+    const [sY, sM, sD] = startDateStr.split('-').map(Number);
+    const [eY, eM, eD] = endDateStr.split('-').map(Number);
+    const curr = new Date(Date.UTC(sY, sM - 1, sD));
+    const end = new Date(Date.UTC(eY, eM - 1, eD));
+
+    while (curr <= end) {
+        const year = curr.getUTCFullYear();
+        const month = String(curr.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(curr.getUTCDate()).padStart(2, '0');
+        const dateStr = `${year}-${month}-${day}`;
+        const dayData = dataMap.get(dateStr) || { count: 0, uniqueUsers: 0 };
+        result.push({
+            date: dateStr,
+            count: dayData.count,
+            uniqueUsers: dayData.uniqueUsers
+        });
+        curr.setUTCDate(curr.getUTCDate() + 1);
+    }
     return result;
 }
 

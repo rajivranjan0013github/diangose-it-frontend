@@ -254,6 +254,8 @@ export function groupTimezonesByCountry(timezoneCounts, limit = 0) {
         const tzName = item._id || item.name;
         const count = item.count || item.value || 0;
         const premiumUsers = item.premiumCount || item.premiumUsers || 0;
+        const androidUsers = item.androidCount || item.androidUsers || 0;
+        const iosUsers = item.iosCount || item.iosUsers || 0;
         const info = getCountryFromTimezone(tzName);
 
         if (!countryMap.has(info.country)) {
@@ -261,12 +263,16 @@ export function groupTimezonesByCountry(timezoneCounts, limit = 0) {
                 name: info.country, 
                 flag: info.flag, 
                 value: 0,
-                premiumUsers: 0 
+                premiumUsers: 0,
+                androidUsers: 0,
+                iosUsers: 0
             });
         }
         const entry = countryMap.get(info.country);
         entry.value += count;
         entry.premiumUsers += premiumUsers;
+        entry.androidUsers += androidUsers;
+        entry.iosUsers += iosUsers;
     }
 
     const sorted = Array.from(countryMap.values()).sort((a, b) => b.value - a.value);
