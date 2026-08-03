@@ -695,7 +695,7 @@ export default function App() {
                                   strokeWidth={2}
                                   label={{
                                     value: `Avg: ${avgJoinsVal}`,
-                                    position: 'top',
+                                    position: 'insideTopRight',
                                     fill: '#d97706',
                                     fontSize: 11,
                                     fontWeight: 700
