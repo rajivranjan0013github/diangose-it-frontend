@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation, Routes, Route, Navigate, useParams } from 'react-router-dom';
 import {
   Users,
   Gamepad2,
@@ -90,7 +91,17 @@ export default function App() {
   const [passwordInput, setPasswordInput] = useState('');
   const [authError, setAuthError] = useState(false);
 
-  const [activeTab, setActiveTab] = useState('overview');
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const activeTab = location.pathname.startsWith('/global-reach')
+    ? 'globalreach'
+    : location.pathname.startsWith('/users')
+      ? (location.pathname.match(/^\/users\/([a-f0-9]{24})$/i) ? 'userdetails' : 'userlist')
+      : location.pathname.startsWith('/cases')
+        ? 'cases'
+        : 'overview';
+
   const [timeRange, setTimeRange] = useState<TimeRange>(30);
 
   // State for API data
@@ -280,26 +291,30 @@ export default function App() {
     }
   }, [activeTab]);
 
+  // Listen for direct URL route changes to /users/:userId
+  useEffect(() => {
+    const match = location.pathname.match(/^\/users\/([a-f0-9]{24})$/i);
+    if (match) {
+      const userId = match[1];
+      setUserDetailsLoading(true);
+      setSelectedUserDetails(null);
+      fetchUserDetails(userId)
+        .then(details => setSelectedUserDetails(details))
+        .catch(err => console.error('Failed to fetch user details:', err))
+        .finally(() => setUserDetailsLoading(false));
+    }
+  }, [location.pathname]);
+
   const handleSearch = () => {
     setActiveSearchTerm(userSearchTerm);
   };
 
-  const handleUserClick = async (userId: string) => {
-    setActiveTab('userdetails');
-    setUserDetailsLoading(true);
-    setSelectedUserDetails(null);
-    try {
-      const details = await fetchUserDetails(userId);
-      setSelectedUserDetails(details);
-    } catch (err) {
-      console.error('Failed to fetch user details:', err);
-    } finally {
-      setUserDetailsLoading(false);
-    }
+  const handleUserClick = (userId: string) => {
+    navigate(`/users/${userId}`);
   };
 
   const handleBackToUserList = () => {
-    setActiveTab('userlist');
+    navigate('/users');
     setSelectedUserDetails(null);
     // Reset notification form
     setNotificationTitle('');
@@ -530,14 +545,15 @@ export default function App() {
 
           <nav className="space-y-1">
             {[
-              { id: 'overview', icon: LayoutDashboard, label: 'Analytics Hub' },
-              { id: 'userlist', icon: List, label: 'User List' },
-              { id: 'cases', icon: Library, label: 'Cases' },
+              { id: 'overview', path: '/', icon: LayoutDashboard, label: 'Analytics Hub' },
+              { id: 'globalreach', path: '/global-reach', icon: Globe, label: 'Global Reach' },
+              { id: 'userlist', path: '/users', icon: List, label: 'User List' },
+              { id: 'cases', path: '/cases', icon: Library, label: 'Cases' },
             ].map((item) => (
               <button
                 key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${activeTab === item.id
+                onClick={() => navigate(item.path)}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all cursor-pointer ${activeTab === item.id
                   ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/20'
                   : 'text-slate-400 hover:bg-slate-800 hover:text-white'
                   }`}
@@ -552,12 +568,18 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 lg:ml-64 p-4 md:p-8">
-        {/* Header - Only show on Analytics Hub */}
-        {activeTab === 'overview' && (
+        {/* Header - Show on Analytics Hub & Global Reach */}
+        {(activeTab === 'overview' || activeTab === 'globalreach') && (
           <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
             <div>
-              <h2 className="text-2xl font-bold text-slate-800">Real-time Performance</h2>
-              <p className="text-slate-500">Monitoring user activity cycles across {timeRange} days</p>
+              <h2 className="text-2xl font-bold text-slate-800">
+                {activeTab === 'globalreach' ? 'Global Reach & Demographics' : 'Real-time Performance'}
+              </h2>
+              <p className="text-slate-500">
+                {activeTab === 'globalreach'
+                  ? 'Worldwide user distribution and country conversion analysis'
+                  : `Monitoring user activity cycles across ${timeRange} days`}
+              </p>
             </div>
             <div className="flex items-center gap-4">
               {/* Time Range Selector */}
@@ -815,6 +837,13 @@ export default function App() {
                       <span className="text-xs font-semibold px-2.5 py-1 bg-indigo-50 text-indigo-600 rounded-full ml-2">
                         {summary.timezoneDistribution.length} Countries
                       </span>
+                      <button
+                        onClick={() => navigate('/global-reach')}
+                        className="text-xs font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-3 py-1 rounded-xl transition-all flex items-center gap-1 cursor-pointer ml-2"
+                      >
+                        Expand Page
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
                     </div>
 
                     <div className="flex items-center gap-3">
@@ -864,6 +893,325 @@ export default function App() {
                   </div>
 
                   <div className="overflow-x-auto max-h-[480px] overflow-y-auto pr-1">
+                    <table className="w-full">
+                      <thead className="sticky top-0 bg-white shadow-xs z-10">
+                        <tr className="border-b border-slate-100">
+                          <th
+                            onClick={() => {
+                              if (countrySortBy === 'name') {
+                                setCountrySortOrder(prev => prev === 'asc' ? 'desc' : 'asc');
+                              } else {
+                                setCountrySortBy('name');
+                                setCountrySortOrder('asc');
+                              }
+                            }}
+                            className="text-left py-3 px-4 text-xs font-bold text-slate-500 uppercase cursor-pointer hover:text-indigo-600 transition-colors select-none"
+                          >
+                            <div className="flex items-center gap-1">
+                              Country
+                              {countrySortBy === 'name' ? (
+                                countrySortOrder === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                              ) : (
+                                <ArrowUpDown className="w-3 h-3 text-slate-300 opacity-60" />
+                              )}
+                            </div>
+                          </th>
+                          <th
+                            onClick={() => {
+                              if (countrySortBy === 'users') {
+                                setCountrySortOrder(prev => prev === 'desc' ? 'asc' : 'desc');
+                              } else {
+                                setCountrySortBy('users');
+                                setCountrySortOrder('desc');
+                              }
+                            }}
+                            className="text-right py-3 px-4 text-xs font-bold text-slate-500 uppercase cursor-pointer hover:text-indigo-600 transition-colors select-none"
+                          >
+                            <div className="flex items-center justify-end gap-1">
+                              Total Users
+                              {countrySortBy === 'users' ? (
+                                countrySortOrder === 'desc' ? <ArrowDown className="w-3 h-3 text-indigo-600" /> : <ArrowUp className="w-3 h-3 text-indigo-600" />
+                              ) : (
+                                <ArrowUpDown className="w-3 h-3 text-slate-300 opacity-60" />
+                              )}
+                            </div>
+                          </th>
+                          <th className="text-right py-3 px-4 text-xs font-bold text-slate-500 uppercase">User Share</th>
+                          <th
+                            onClick={() => {
+                              if (countrySortBy === 'premium') {
+                                setCountrySortOrder(prev => prev === 'desc' ? 'asc' : 'desc');
+                              } else {
+                                setCountrySortBy('premium');
+                                setCountrySortOrder('desc');
+                              }
+                            }}
+                            className="text-right py-3 px-4 text-xs font-bold text-amber-600 uppercase cursor-pointer hover:text-amber-700 transition-colors select-none"
+                          >
+                            <div className="flex items-center justify-end gap-1">
+                              <Crown className="w-3.5 h-3.5 text-amber-500" />
+                              Premium
+                              {countrySortBy === 'premium' ? (
+                                countrySortOrder === 'desc' ? <ArrowDown className="w-3 h-3 text-amber-600" /> : <ArrowUp className="w-3 h-3 text-amber-600" />
+                              ) : (
+                                <ArrowUpDown className="w-3 h-3 text-slate-300 opacity-60" />
+                              )}
+                            </div>
+                          </th>
+                          <th
+                            onClick={() => {
+                              if (countrySortBy === 'conversion') {
+                                setCountrySortOrder(prev => prev === 'desc' ? 'asc' : 'desc');
+                              } else {
+                                setCountrySortBy('conversion');
+                                setCountrySortOrder('desc');
+                              }
+                            }}
+                            className="text-right py-3 px-4 text-xs font-bold text-emerald-600 uppercase cursor-pointer hover:text-emerald-700 transition-colors select-none"
+                          >
+                            <div className="flex items-center justify-end gap-1">
+                              Conv. Rate
+                              {countrySortBy === 'conversion' ? (
+                                countrySortOrder === 'desc' ? <ArrowDown className="w-3 h-3 text-emerald-600" /> : <ArrowUp className="w-3 h-3 text-emerald-600" />
+                              ) : (
+                                <ArrowUpDown className="w-3 h-3 text-slate-300 opacity-60" />
+                              )}
+                            </div>
+                          </th>
+                          <th className="text-right py-3 px-4 text-xs font-bold text-amber-600 uppercase">Premium Share</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {summary.timezoneDistribution
+                          .filter(tz => tz.name.toLowerCase().includes(countrySearchTerm.toLowerCase().trim()))
+                          .sort((a, b) => {
+                            if (countrySortBy === 'premium') {
+                              const pA = a.premiumUsers || 0;
+                              const pB = b.premiumUsers || 0;
+                              return countrySortOrder === 'desc' ? pB - pA : pA - pB;
+                            } else if (countrySortBy === 'conversion') {
+                              const cA = a.value > 0 ? (a.premiumUsers || 0) / a.value : 0;
+                              const cB = b.value > 0 ? (b.premiumUsers || 0) / b.value : 0;
+                              return countrySortOrder === 'desc' ? cB - cA : cA - cB;
+                            } else if (countrySortBy === 'name') {
+                              return countrySortOrder === 'asc'
+                                ? a.name.localeCompare(b.name)
+                                : b.name.localeCompare(a.name);
+                            } else {
+                              return countrySortOrder === 'desc' ? b.value - a.value : a.value - b.value;
+                            }
+                          })
+                          .map((tz) => {
+                            const globalUserShare = summary.totalUsers > 0
+                              ? ((tz.value / summary.totalUsers) * 100).toFixed(1)
+                              : '0';
+                            const countryConvRate = tz.value > 0
+                              ? (((tz.premiumUsers || 0) / tz.value) * 100).toFixed(1)
+                              : '0';
+                            const globalPremiumShare = summary.premiumUsers > 0
+                              ? (((tz.premiumUsers || 0) / summary.premiumUsers) * 100).toFixed(1)
+                              : '0';
+                            return (
+                              <tr
+                                key={tz.name}
+                                className="border-b border-slate-50 hover:bg-indigo-50/50 transition-colors"
+                              >
+                                <td className="py-3 px-4">
+                                  <div className="flex items-center gap-2.5">
+                                    <span className="text-lg">{tz.flag || '🌐'}</span>
+                                    <span className="text-sm font-medium text-slate-800">{tz.name}</span>
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  <span className="text-sm font-bold text-indigo-600">
+                                    {tz.value.toLocaleString()}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  <span className="inline-flex items-center justify-end px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">
+                                    {globalUserShare}%
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  {(tz.premiumUsers || 0) > 0 ? (
+                                    <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-lg">
+                                      <Crown className="w-3 h-3 text-amber-500" />
+                                      {(tz.premiumUsers || 0).toLocaleString()}
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs text-slate-400 font-medium">0</span>
+                                  )}
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  {(tz.premiumUsers || 0) > 0 ? (
+                                    <span className="inline-flex items-center justify-end px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700">
+                                      {countryConvRate}%
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs text-slate-400 font-medium">0%</span>
+                                  )}
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  {(tz.premiumUsers || 0) > 0 ? (
+                                    <span className="inline-flex items-center justify-end px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-100/70 text-amber-800">
+                                      {globalPremiumShare}%
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs text-slate-400 font-medium">0%</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                      </tbody>
+                      <tfoot className="sticky bottom-0 bg-slate-100/90 backdrop-blur-xs font-bold text-slate-800 border-t-2 border-slate-200">
+                        <tr>
+                          <td className="py-3 px-4 text-xs font-bold text-slate-700 uppercase">
+                            Total Global
+                          </td>
+                          <td className="py-3 px-4 text-right text-sm font-bold text-indigo-600">
+                            {summary.totalUsers.toLocaleString()}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <span className="text-xs font-bold text-slate-700">100%</span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 bg-amber-100/80 px-2.5 py-1 rounded-lg">
+                              <Crown className="w-3.5 h-3.5 text-amber-600" />
+                              {summary.premiumUsers.toLocaleString()}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <span className="inline-flex items-center justify-end px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-100 text-emerald-800">
+                              {summary.conversionRate}%
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <span className="text-xs font-bold text-amber-800">100%</span>
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'globalreach' && (
+              <div className="space-y-8 animate-in fade-in duration-500">
+                {/* Global Reach Stat Summary Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                  <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-start justify-between">
+                    <div>
+                      <p className="text-slate-500 text-sm font-medium mb-1">Total Countries</p>
+                      <h3 className="text-2xl font-bold text-slate-800">{summary.timezoneDistribution.length}</h3>
+                      <p className="text-xs text-indigo-600 font-semibold mt-1">Global Coverage</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-indigo-600">
+                      <Globe className="w-6 h-6 text-white" />
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-start justify-between">
+                    <div>
+                      <p className="text-slate-500 text-sm font-medium mb-1">Top Market</p>
+                      <h3 className="text-xl font-bold text-slate-800 flex items-center gap-2">
+                        <span>{summary.timezoneDistribution[0]?.flag || '🌐'}</span>
+                        <span className="truncate max-w-[120px]">{summary.timezoneDistribution[0]?.name || 'N/A'}</span>
+                      </h3>
+                      <p className="text-xs text-emerald-600 font-semibold mt-1">
+                        {summary.timezoneDistribution[0]?.value.toLocaleString()} users ({summary.totalUsers > 0 ? ((summary.timezoneDistribution[0]?.value / summary.totalUsers) * 100).toFixed(1) : 0}%)
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-emerald-500">
+                      <TrendingUp className="w-6 h-6 text-white" />
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-start justify-between">
+                    <div>
+                      <p className="text-slate-500 text-sm font-medium mb-1">Total Users</p>
+                      <h3 className="text-2xl font-bold text-slate-800">{summary.totalUsers.toLocaleString()}</h3>
+                      <p className="text-xs text-slate-500 mt-1">Across all countries</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-indigo-500">
+                      <Users className="w-6 h-6 text-white" />
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-start justify-between">
+                    <div>
+                      <p className="text-slate-500 text-sm font-medium mb-1">Premium Subscribers</p>
+                      <h3 className="text-2xl font-bold text-slate-800 flex items-center gap-1.5">
+                        <Crown className="w-5 h-5 text-amber-500" />
+                        {summary.premiumUsers.toLocaleString()}
+                      </h3>
+                      <p className="text-xs text-amber-600 font-semibold mt-1">{summary.conversionRate}% Global Conv.</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-amber-500">
+                      <Crown className="w-6 h-6 text-white" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Main Full-Page Global Reach Table */}
+                <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                    <div className="flex items-center gap-2">
+                      <Globe className="w-5 h-5 text-indigo-500" />
+                      <h3 className="font-bold text-slate-800">Country Breakdown</h3>
+                      <span className="text-xs font-semibold px-2.5 py-1 bg-indigo-50 text-indigo-600 rounded-full ml-2">
+                        {summary.timezoneDistribution.length} Countries
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      {/* Sort by Premium Quick Toggle */}
+                      <button
+                        onClick={() => {
+                          if (countrySortBy === 'premium') {
+                            setCountrySortOrder(prev => prev === 'desc' ? 'asc' : 'desc');
+                          } else {
+                            setCountrySortBy('premium');
+                            setCountrySortOrder('desc');
+                          }
+                        }}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+                          countrySortBy === 'premium'
+                            ? 'bg-amber-500 text-white border-amber-500 shadow-sm shadow-amber-500/20'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Crown className={`w-3.5 h-3.5 ${countrySortBy === 'premium' ? 'text-white' : 'text-amber-500'}`} />
+                        Sort by Premium
+                        {countrySortBy === 'premium' && (
+                          countrySortOrder === 'desc' ? <ArrowDown className="w-3.5 h-3.5 ml-0.5" /> : <ArrowUp className="w-3.5 h-3.5 ml-0.5" />
+                        )}
+                      </button>
+
+                      {/* Search Input for Country */}
+                      <div className="relative min-w-[200px]">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={countrySearchTerm}
+                          onChange={(e) => setCountrySearchTerm(e.target.value)}
+                          placeholder="Search country..."
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-8 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all placeholder:text-slate-400 text-slate-700 font-medium"
+                        />
+                        {countrySearchTerm && (
+                          <button
+                            onClick={() => setCountrySearchTerm('')}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-500 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto max-h-[600px] overflow-y-auto pr-1">
                     <table className="w-full">
                       <thead className="sticky top-0 bg-white shadow-xs z-10">
                         <tr className="border-b border-slate-100">
