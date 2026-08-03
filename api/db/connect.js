@@ -85,7 +85,7 @@ mongoose.connection.on('error', (error) => {
 });
 
 const connectDB = async () => {
-    if (cachedConnection) {
+    if (cachedConnection && mongoose.connection.readyState === 1) {
         console.log('[MongoDB] Using cached connection');
         return cachedConnection;
     }

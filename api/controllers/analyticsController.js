@@ -6,7 +6,11 @@ import { groupTimezonesByCountry } from '../utils/countryMapper.js';
 // Get the native MongoDB collections (no schemas needed, async to ensure DB connection is ready)
 const getCollections = async () => {
     const conn = await connectDB();
-    const db = conn.connection?.db || mongoose.connection?.db;
+    let db = conn.connection?.db || mongoose.connection?.db;
+    if (!db && mongoose.connection.readyState === 2) {
+        await new Promise((resolve) => mongoose.connection.once('open', resolve));
+        db = mongoose.connection.db;
+    }
     if (!db) {
         throw new Error('Database connection not established');
     }
