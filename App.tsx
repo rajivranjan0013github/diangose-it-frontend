@@ -43,18 +43,18 @@ import { TimeRange, AnalyticsSummary, User, UserDetails, Case, Category, SendNot
 const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6'];
 
 const StatsCard = ({ title, value, icon: Icon, trend, color, subText }: any) => (
-  <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-start justify-between hover:shadow-md transition-shadow">
-    <div>
-      <p className="text-slate-500 text-sm font-medium mb-1">{title}</p>
+  <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 flex items-start justify-between gap-3 hover:shadow-md transition-shadow">
+    <div className="min-w-0 flex-1">
+      <p className="text-slate-500 text-sm font-medium mb-1 truncate">{title}</p>
       <h3 className="text-2xl font-bold text-slate-800">{value}</h3>
       {trend && (
-        <p className={`text-xs mt-2 font-semibold ${trend.startsWith('+') ? 'text-emerald-500' : 'text-rose-500'}`}>
+        <p className={`text-xs mt-2 font-semibold whitespace-nowrap truncate ${trend.startsWith('+') ? 'text-emerald-500' : 'text-rose-500'}`}>
           {trend} <span className="text-slate-400 font-normal ml-1">{subText || 'vs last month'}</span>
         </p>
       )}
     </div>
-    <div className={`p-3 rounded-xl ${color}`}>
-      <Icon className="w-6 h-6 text-white" />
+    <div className={`p-3 rounded-xl ${color} flex-shrink-0`}>
+      <Icon className="w-5 h-5 text-white" />
     </div>
   </div>
 );
@@ -623,7 +623,7 @@ export default function App() {
                     title="Total Users"
                     value={summary.totalUsers.toLocaleString()}
                     trend={`+${(summary.rangeUsers ?? summary.joinTrend?.reduce((sum, d) => sum + d.count, 0) ?? 0).toLocaleString()}`}
-                    subText={`new in last ${timeRange} days`}
+                    subText={`in last ${timeRange}d`}
                     icon={Users}
                     color="bg-indigo-600"
                   />
