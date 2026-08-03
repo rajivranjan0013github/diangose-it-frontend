@@ -49,7 +49,7 @@ const StatsCard = ({ title, value, icon: Icon, trend, color, subText }: any) => 
       <h3 className="text-2xl font-bold text-slate-800">{value}</h3>
       {trend && (
         <p className={`text-xs mt-2 font-semibold whitespace-nowrap truncate ${trend.startsWith('+') ? 'text-emerald-500' : 'text-rose-500'}`}>
-          {trend} <span className="text-slate-400 font-normal ml-1">{subText || 'vs last month'}</span>
+          {trend} {subText && <span className="text-slate-400 font-normal ml-1">{subText}</span>}
         </p>
       )}
     </div>
@@ -623,7 +623,6 @@ export default function App() {
                     title="Total Users"
                     value={summary.totalUsers.toLocaleString()}
                     trend={`+${(summary.rangeUsers ?? summary.joinTrend?.reduce((sum, d) => sum + d.count, 0) ?? 0).toLocaleString()}`}
-                    subText={`in last ${timeRange}d`}
                     icon={Users}
                     color="bg-indigo-600"
                   />
