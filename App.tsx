@@ -693,13 +693,6 @@ export default function App() {
                                   stroke="#f59e0b"
                                   strokeDasharray="4 4"
                                   strokeWidth={2}
-                                  label={{
-                                    value: `Avg: ${avgJoinsVal}`,
-                                    position: 'insideTopRight',
-                                    fill: '#d97706',
-                                    fontSize: 11,
-                                    fontWeight: 700
-                                  }}
                                 />
                               )}
                               <Area
