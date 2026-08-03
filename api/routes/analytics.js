@@ -35,17 +35,11 @@ router.get('/quizzes/users-by-date/:date', getActiveQuizUsersByDate);
 // Recent user registrations
 router.get('/users/recent', getRecentUsers);
 
-// Get specific user details with gameplay history
-router.get('/users/:userId', getUserDetails);
-
-// Send notification to a specific user
-router.post('/users/:userId/send-notification', sendNotificationToUser);
-
-// Send notification by topic
-router.post('/notifications/send-by-topic', sendNotificationByTopic);
-
 // Timezone distribution
 router.get('/users/timezones', getTimezoneDistribution);
+
+// Get specific user details with gameplay history
+router.get('/users/:userId', getUserDetails);
 
 // Get all cases
 router.get('/cases', getCases);

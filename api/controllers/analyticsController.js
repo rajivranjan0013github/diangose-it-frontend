@@ -1,9 +1,15 @@
 import mongoose from 'mongoose';
+import connectDB from '../db/connect.js';
 import { sendToToken, sendToTokens, sendToTopic } from '../utils/Notification.js';
+import { groupTimezonesByCountry } from '../utils/countryMapper.js';
 
-// Get the native MongoDB collections (no schemas needed)
-const getCollections = () => {
-    const db = mongoose.connection.db;
+// Get the native MongoDB collections (no schemas needed, async to ensure DB connection is ready)
+const getCollections = async () => {
+    const conn = await connectDB();
+    const db = conn.connection?.db || mongoose.connection?.db;
+    if (!db) {
+        throw new Error('Database connection not established');
+    }
     return {
         users: db.collection('users'),
         gameplays: db.collection('gameplays'),
@@ -37,7 +43,7 @@ const getStartDate = (days) => {
 export const getSummary = async (req, res) => {
     try {
         const days = parseInt(req.query.days) || 30;
-        const { users, gameplays, quizzattempts } = getCollections();
+        const { users, gameplays, quizzattempts } = await getCollections();
         const startDate = getStartDate(days);
         const today = getDateString(new Date());
 
@@ -132,9 +138,13 @@ export const getSummary = async (req, res) => {
             // Timezone distribution
             users.aggregate([
                 { $match: { timezone: { $ne: null } } },
-                { $group: { _id: '$timezone', count: { $sum: 1 } } },
-                { $sort: { count: -1 } },
-                { $limit: 10 }
+                { 
+                    $group: { 
+                        _id: '$timezone', 
+                        count: { $sum: 1 },
+                        premiumCount: { $sum: { $cond: [{ $eq: ['$isPremium', true] }, 1, 0] } }
+                    } 
+                }
             ]).toArray()
         ]);
 
@@ -155,19 +165,20 @@ export const getSummary = async (req, res) => {
         const gameplayTrend = fillMissingDatesWithUsers(gameplayTrendData, days);
         const quizTrend = fillMissingDatesWithUsers(quizTrendData, days);
 
-        // Format timezone distribution
-        const timezoneDistribution = timezoneCounts.map(tz => ({
-            name: tz._id,
-            value: tz.count
-        }));
+        // Format timezone distribution into Country distribution (All countries)
+        const timezoneDistribution = groupTimezonesByCountry(timezoneCounts, 0);
 
         // Calculate conversion rate
         const conversionRate = totalUsers > 0
             ? parseFloat(((premiumUsers / totalUsers) * 100).toFixed(1))
             : 0;
 
+        // Calculate new users in selected time range
+        const rangeUsers = joinTrend.reduce((sum, item) => sum + item.count, 0);
+
         res.json({
             totalUsers,
+            rangeUsers,
             premiumUsers,
             todaySolvedCases,
             conversionRate,
@@ -191,7 +202,7 @@ export const getSummary = async (req, res) => {
 export const getUserTrend = async (req, res) => {
     try {
         const days = parseInt(req.query.days) || 30;
-        const { users } = getCollections();
+        const { users } = await getCollections();
         const startDate = getStartDate(days);
 
         const trendData = await users.aggregate([
@@ -219,7 +230,7 @@ export const getUserTrend = async (req, res) => {
 export const getGameplayTrend = async (req, res) => {
     try {
         const days = parseInt(req.query.days) || 30;
-        const { gameplays } = getCollections();
+        const { gameplays } = await getCollections();
         const startDate = getStartDate(days);
 
         const trendData = await gameplays.aggregate([
@@ -247,10 +258,10 @@ export const getGameplayTrend = async (req, res) => {
 export const getRecentUsers = async (req, res) => {
     try {
         const page = parseInt(req.query.page) || 1;
-        const limit = parseInt(req.query.limit) || 10;
+        const limit = parseInt(req.query.limit) || 15;
         const search = req.query.search || '';
         const skip = (page - 1) * limit;
-        const { users, gameplays } = getCollections();
+        const { users, gameplays } = await getCollections();
 
         // Build query object
         const query = {};
@@ -318,18 +329,21 @@ export const getRecentUsers = async (req, res) => {
  */
 export const getTimezoneDistribution = async (req, res) => {
     try {
-        const { users } = getCollections();
+        const { users } = await getCollections();
 
         const timezones = await users.aggregate([
             { $match: { timezone: { $ne: null } } },
-            { $group: { _id: '$timezone', count: { $sum: 1 } } },
+            { 
+                $group: { 
+                    _id: '$timezone', 
+                    count: { $sum: 1 },
+                    premiumCount: { $sum: { $cond: [{ $eq: ['$isPremium', true] }, 1, 0] } }
+                } 
+            },
             { $sort: { count: -1 } }
         ]).toArray();
 
-        res.json(timezones.map(tz => ({
-            name: tz._id,
-            value: tz.count
-        })));
+        res.json(groupTimezonesByCountry(timezones, 0));
     } catch (error) {
         console.error('Error in getTimezoneDistribution:', error);
         res.status(500).json({ error: 'Failed to fetch timezone distribution' });
@@ -343,7 +357,7 @@ export const getTimezoneDistribution = async (req, res) => {
 export const getUserDetails = async (req, res) => {
     try {
         const { userId } = req.params;
-        const { users, gameplays } = getCollections();
+        const { users, gameplays } = await getCollections();
 
         // Validate ObjectId
         if (!mongoose.Types.ObjectId.isValid(userId)) {
@@ -475,7 +489,7 @@ export const sendNotificationToUser = async (req, res) => {
     try {
         const { userId } = req.params;
         const { title, body, data = {}, imageUrl } = req.body;
-        const { users } = getCollections();
+        const { users } = await getCollections();
 
         // Validate required fields
         if (!title || !body) {
@@ -551,7 +565,7 @@ export const sendNotificationToUser = async (req, res) => {
  */
 export const getCases = async (req, res) => {
     try {
-        const { cases } = getCollections();
+        const { cases } = await getCollections();
 
         const allCases = await cases
             .find({})
@@ -588,7 +602,7 @@ export const getCases = async (req, res) => {
  */
 export const getCategories = async (req, res) => {
     try {
-        const { cases } = getCollections();
+        const { cases } = await getCollections();
 
         const categories = await cases.aggregate([
             {
@@ -619,7 +633,7 @@ export const getCategories = async (req, res) => {
 export const getCasesByCategory = async (req, res) => {
     try {
         const { category } = req.params;
-        const { cases } = getCollections();
+        const { cases } = await getCollections();
 
         const categoryCases = await cases
             .find({ 'caseData.caseCategory': category })
@@ -684,7 +698,7 @@ export const sendNotificationByTopic = async (req, res) => {
 export const getActiveUsersByDate = async (req, res) => {
     try {
         const { date } = req.params; // Expected format: YYYY-MM-DD
-        const { users, gameplays } = getCollections();
+        const { users, gameplays } = await getCollections();
 
         // Validate date format
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -766,7 +780,7 @@ export const getActiveUsersByDate = async (req, res) => {
 export const getActiveQuizUsersByDate = async (req, res) => {
     try {
         const { date } = req.params; // Expected format: YYYY-MM-DD
-        const { users, quizzattempts } = getCollections();
+        const { users, quizzattempts } = await getCollections();
 
         // Validate date format
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {

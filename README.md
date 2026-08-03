@@ -1,20 +1,66 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Diagnose It Analytics Dashboard
 
-# Run and deploy your AI Studio app
+React/Vite frontend with an Express API deployed through Vercel serverless functions.
 
-This contains everything you need to run your app locally.
+## Local Development
 
-View your app in AI Studio: https://ai.studio/apps/drive/1HHd1irsYEOrRORp1PTZYUwnK-8i87a-z
+Install dependencies:
 
-## Run Locally
+```bash
+npm install
+```
 
-**Prerequisites:**  Node.js
+Run the full app locally with Vercel routing:
 
+```bash
+npm run dev:vercel
+```
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+This is the recommended local command because it matches the deployed route shape:
+
+```txt
+/api/analytics/... -> api/index.js
+```
+
+The Vercel CLI will print the local URL, usually:
+
+```txt
+http://localhost:3000
+```
+
+You can test the backend directly:
+
+```bash
+curl http://localhost:3000/api/analytics/summary \
+  -H "X-Admin-Password: your_admin_password"
+```
+
+Frontend-only development is still available:
+
+```bash
+npm run dev
+```
+
+Use frontend-only mode when you do not need the local API.
+
+## Environment Variables
+
+Create a local `.env` file with:
+
+```env
+MONGODB_URI=your_mongodb_connection_string
+ADMIN_PASSWORD=your_admin_password
+FIREBASE_SERVICE_ACCOUNT=your_firebase_service_account_json
+```
+
+Add the same production values in the Vercel project dashboard before deploying.
+
+## Deployment
+
+Deploy to production:
+
+```bash
+npm run deploy
+```
+
+Vercel builds the Vite frontend and routes `/api/*` requests to the Express app exported from `api/index.js`.

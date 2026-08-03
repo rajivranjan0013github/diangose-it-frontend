@@ -27,7 +27,10 @@ import {
   Library,
   HelpCircle,
   Copy,
-  LogOut
+  LogOut,
+  ArrowUpDown,
+  ArrowDown,
+  ArrowUp
 } from 'lucide-react';
 import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -105,6 +108,9 @@ export default function App() {
   const [pageLoading, setPageLoading] = useState(false);
   const [userSearchTerm, setUserSearchTerm] = useState('');
   const [activeSearchTerm, setActiveSearchTerm] = useState('');
+  const [countrySearchTerm, setCountrySearchTerm] = useState('');
+  const [countrySortBy, setCountrySortBy] = useState<'users' | 'premium' | 'name' | 'conversion'>('users');
+  const [countrySortOrder, setCountrySortOrder] = useState<'asc' | 'desc'>('desc');
   const usersPerPage = 15;
 
   // User Details Page state
@@ -591,7 +597,14 @@ export default function App() {
               <div className="space-y-8 animate-in fade-in duration-500">
                 {/* Core Metrics */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                  <StatsCard title="Total Users" value={summary.totalUsers} icon={Users} color="bg-indigo-600" />
+                  <StatsCard
+                    title="Total Users"
+                    value={summary.totalUsers.toLocaleString()}
+                    trend={`+${(summary.rangeUsers ?? summary.joinTrend?.reduce((sum, d) => sum + d.count, 0) ?? 0).toLocaleString()}`}
+                    subText={`new in last ${timeRange} days`}
+                    icon={Users}
+                    color="bg-indigo-600"
+                  />
                   <StatsCard title="Today's Solved" value={summary.todaySolvedCases} icon={CheckCircle2} color="bg-emerald-500" />
                   <StatsCard title="Premium Tier" value={summary.premiumUsers} icon={Crown} color="bg-amber-500" />
                   <StatsCard title="Conversion" value={`${summary.conversionRate}%`} icon={TrendingUp} color="bg-rose-500" />
@@ -795,28 +808,261 @@ export default function App() {
 
                 {/* Global Reach */}
                 <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
-                  <div className="flex items-center gap-2 mb-6">
-                    <Globe className="w-5 h-5 text-indigo-500" />
-                    <h3 className="font-bold text-slate-800">Global Reach</h3>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-                    {summary.timezoneDistribution.map((tz, idx) => (
-                      <div key={tz.name} className="p-4 bg-slate-50 rounded-xl">
-                        <div className="flex items-center justify-between mb-2">
-                          <p className="text-sm font-bold text-slate-700 truncate">{tz.name}</p>
-                          <p className="text-sm font-bold text-indigo-600 ml-2">{tz.value}</p>
-                        </div>
-                        <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
-                          <div
-                            className="h-full rounded-full transition-all duration-1000"
-                            style={{
-                              width: `${(tz.value / summary.totalUsers) * 100}%`,
-                              backgroundColor: COLORS[idx % COLORS.length]
-                            }}
-                          ></div>
-                        </div>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                    <div className="flex items-center gap-2">
+                      <Globe className="w-5 h-5 text-indigo-500" />
+                      <h3 className="font-bold text-slate-800">Global Reach</h3>
+                      <span className="text-xs font-semibold px-2.5 py-1 bg-indigo-50 text-indigo-600 rounded-full ml-2">
+                        {summary.timezoneDistribution.length} Countries
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      {/* Sort by Premium Quick Toggle */}
+                      <button
+                        onClick={() => {
+                          if (countrySortBy === 'premium') {
+                            setCountrySortOrder(prev => prev === 'desc' ? 'asc' : 'desc');
+                          } else {
+                            setCountrySortBy('premium');
+                            setCountrySortOrder('desc');
+                          }
+                        }}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ${
+                          countrySortBy === 'premium'
+                            ? 'bg-amber-500 text-white border-amber-500 shadow-sm shadow-amber-500/20'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Crown className={`w-3.5 h-3.5 ${countrySortBy === 'premium' ? 'text-white' : 'text-amber-500'}`} />
+                        Sort by Premium
+                        {countrySortBy === 'premium' && (
+                          countrySortOrder === 'desc' ? <ArrowDown className="w-3.5 h-3.5 ml-0.5" /> : <ArrowUp className="w-3.5 h-3.5 ml-0.5" />
+                        )}
+                      </button>
+
+                      {/* Search Input for Country */}
+                      <div className="relative min-w-[200px]">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={countrySearchTerm}
+                          onChange={(e) => setCountrySearchTerm(e.target.value)}
+                          placeholder="Search country..."
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-8 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all placeholder:text-slate-400 text-slate-700 font-medium"
+                        />
+                        {countrySearchTerm && (
+                          <button
+                            onClick={() => setCountrySearchTerm('')}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-500"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
-                    ))}
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto max-h-[480px] overflow-y-auto pr-1">
+                    <table className="w-full">
+                      <thead className="sticky top-0 bg-white shadow-xs z-10">
+                        <tr className="border-b border-slate-100">
+                          <th
+                            onClick={() => {
+                              if (countrySortBy === 'name') {
+                                setCountrySortOrder(prev => prev === 'asc' ? 'desc' : 'asc');
+                              } else {
+                                setCountrySortBy('name');
+                                setCountrySortOrder('asc');
+                              }
+                            }}
+                            className="text-left py-3 px-4 text-xs font-bold text-slate-500 uppercase cursor-pointer hover:text-indigo-600 transition-colors select-none"
+                          >
+                            <div className="flex items-center gap-1">
+                              Country
+                              {countrySortBy === 'name' ? (
+                                countrySortOrder === 'asc' ? <ArrowUp className="w-3 h-3 text-indigo-600" /> : <ArrowDown className="w-3 h-3 text-indigo-600" />
+                              ) : (
+                                <ArrowUpDown className="w-3 h-3 text-slate-300 opacity-60" />
+                              )}
+                            </div>
+                          </th>
+                          <th
+                            onClick={() => {
+                              if (countrySortBy === 'users') {
+                                setCountrySortOrder(prev => prev === 'desc' ? 'asc' : 'desc');
+                              } else {
+                                setCountrySortBy('users');
+                                setCountrySortOrder('desc');
+                              }
+                            }}
+                            className="text-right py-3 px-4 text-xs font-bold text-slate-500 uppercase cursor-pointer hover:text-indigo-600 transition-colors select-none"
+                          >
+                            <div className="flex items-center justify-end gap-1">
+                              Total Users
+                              {countrySortBy === 'users' ? (
+                                countrySortOrder === 'desc' ? <ArrowDown className="w-3 h-3 text-indigo-600" /> : <ArrowUp className="w-3 h-3 text-indigo-600" />
+                              ) : (
+                                <ArrowUpDown className="w-3 h-3 text-slate-300 opacity-60" />
+                              )}
+                            </div>
+                          </th>
+                          <th className="text-right py-3 px-4 text-xs font-bold text-slate-500 uppercase">User Share</th>
+                          <th
+                            onClick={() => {
+                              if (countrySortBy === 'premium') {
+                                setCountrySortOrder(prev => prev === 'desc' ? 'asc' : 'desc');
+                              } else {
+                                setCountrySortBy('premium');
+                                setCountrySortOrder('desc');
+                              }
+                            }}
+                            className="text-right py-3 px-4 text-xs font-bold text-amber-600 uppercase cursor-pointer hover:text-amber-700 transition-colors select-none"
+                          >
+                            <div className="flex items-center justify-end gap-1">
+                              <Crown className="w-3.5 h-3.5 text-amber-500" />
+                              Premium
+                              {countrySortBy === 'premium' ? (
+                                countrySortOrder === 'desc' ? <ArrowDown className="w-3 h-3 text-amber-600" /> : <ArrowUp className="w-3 h-3 text-amber-600" />
+                              ) : (
+                                <ArrowUpDown className="w-3 h-3 text-slate-300 opacity-60" />
+                              )}
+                            </div>
+                          </th>
+                          <th
+                            onClick={() => {
+                              if (countrySortBy === 'conversion') {
+                                setCountrySortOrder(prev => prev === 'desc' ? 'asc' : 'desc');
+                              } else {
+                                setCountrySortBy('conversion');
+                                setCountrySortOrder('desc');
+                              }
+                            }}
+                            className="text-right py-3 px-4 text-xs font-bold text-emerald-600 uppercase cursor-pointer hover:text-emerald-700 transition-colors select-none"
+                          >
+                            <div className="flex items-center justify-end gap-1">
+                              Conv. Rate
+                              {countrySortBy === 'conversion' ? (
+                                countrySortOrder === 'desc' ? <ArrowDown className="w-3 h-3 text-emerald-600" /> : <ArrowUp className="w-3 h-3 text-emerald-600" />
+                              ) : (
+                                <ArrowUpDown className="w-3 h-3 text-slate-300 opacity-60" />
+                              )}
+                            </div>
+                          </th>
+                          <th className="text-right py-3 px-4 text-xs font-bold text-amber-600 uppercase">Premium Share</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {summary.timezoneDistribution
+                          .filter(tz => tz.name.toLowerCase().includes(countrySearchTerm.toLowerCase().trim()))
+                          .sort((a, b) => {
+                            if (countrySortBy === 'premium') {
+                              const pA = a.premiumUsers || 0;
+                              const pB = b.premiumUsers || 0;
+                              return countrySortOrder === 'desc' ? pB - pA : pA - pB;
+                            } else if (countrySortBy === 'conversion') {
+                              const cA = a.value > 0 ? (a.premiumUsers || 0) / a.value : 0;
+                              const cB = b.value > 0 ? (b.premiumUsers || 0) / b.value : 0;
+                              return countrySortOrder === 'desc' ? cB - cA : cA - cB;
+                            } else if (countrySortBy === 'name') {
+                              return countrySortOrder === 'asc'
+                                ? a.name.localeCompare(b.name)
+                                : b.name.localeCompare(a.name);
+                            } else {
+                              return countrySortOrder === 'desc' ? b.value - a.value : a.value - b.value;
+                            }
+                          })
+                          .map((tz) => {
+                            const globalUserShare = summary.totalUsers > 0
+                              ? ((tz.value / summary.totalUsers) * 100).toFixed(1)
+                              : '0';
+                            const countryConvRate = tz.value > 0
+                              ? (((tz.premiumUsers || 0) / tz.value) * 100).toFixed(1)
+                              : '0';
+                            const globalPremiumShare = summary.premiumUsers > 0
+                              ? (((tz.premiumUsers || 0) / summary.premiumUsers) * 100).toFixed(1)
+                              : '0';
+                            return (
+                              <tr
+                                key={tz.name}
+                                className="border-b border-slate-50 hover:bg-indigo-50/50 transition-colors"
+                              >
+                                <td className="py-3 px-4">
+                                  <div className="flex items-center gap-2.5">
+                                    <span className="text-lg">{tz.flag || '🌐'}</span>
+                                    <span className="text-sm font-medium text-slate-800">{tz.name}</span>
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  <span className="text-sm font-bold text-indigo-600">
+                                    {tz.value.toLocaleString()}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  <span className="inline-flex items-center justify-end px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">
+                                    {globalUserShare}%
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  {(tz.premiumUsers || 0) > 0 ? (
+                                    <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-lg">
+                                      <Crown className="w-3 h-3 text-amber-500" />
+                                      {(tz.premiumUsers || 0).toLocaleString()}
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs text-slate-400 font-medium">0</span>
+                                  )}
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  {(tz.premiumUsers || 0) > 0 ? (
+                                    <span className="inline-flex items-center justify-end px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700">
+                                      {countryConvRate}%
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs text-slate-400 font-medium">0%</span>
+                                  )}
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  {(tz.premiumUsers || 0) > 0 ? (
+                                    <span className="inline-flex items-center justify-end px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-100/70 text-amber-800">
+                                      {globalPremiumShare}%
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs text-slate-400 font-medium">0%</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                      </tbody>
+                      <tfoot className="sticky bottom-0 bg-slate-100/90 backdrop-blur-xs font-bold text-slate-800 border-t-2 border-slate-200">
+                        <tr>
+                          <td className="py-3 px-4 text-xs font-bold text-slate-700 uppercase">
+                            Total Global
+                          </td>
+                          <td className="py-3 px-4 text-right text-sm font-bold text-indigo-600">
+                            {summary.totalUsers.toLocaleString()}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <span className="text-xs font-bold text-slate-700">100%</span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 bg-amber-100/80 px-2.5 py-1 rounded-lg">
+                              <Crown className="w-3.5 h-3.5 text-amber-600" />
+                              {summary.premiumUsers.toLocaleString()}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <span className="inline-flex items-center justify-end px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-100 text-emerald-800">
+                              {summary.conversionRate}%
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <span className="text-xs font-bold text-amber-800">100%</span>
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
                   </div>
                 </div>
               </div>
@@ -881,7 +1127,7 @@ export default function App() {
                       <thead>
                         <tr className="border-b border-slate-100">
                           <th className="text-left py-3 px-4 text-xs font-bold text-slate-500 uppercase">User</th>
-                          <th className="text-left py-3 px-4 text-xs font-bold text-slate-500 uppercase">Email</th>
+                          <th className="text-left py-3 px-4 text-xs font-bold text-slate-500 uppercase">Timezone</th>
                           <th className="text-left py-3 px-4 text-xs font-bold text-slate-500 uppercase">Platform</th>
                           <th className="text-left py-3 px-4 text-xs font-bold text-slate-500 uppercase">Cases</th>
                           <th className="text-left py-3 px-4 text-xs font-bold text-slate-500 uppercase">Joined</th>
@@ -894,7 +1140,8 @@ export default function App() {
                             key={u._id}
                             onClick={() => handleUserClick(u._id)}
                             className="border-b border-slate-50 hover:bg-indigo-50 transition-colors cursor-pointer"
-                          >                            <td className="py-3 px-4">
+                          >
+                            <td className="py-3 px-4">
                               <div className="flex items-center gap-3">
                                 <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-500 flex items-center justify-center text-xs font-bold">
                                   {u.name?.[0] || '?'}
@@ -902,7 +1149,12 @@ export default function App() {
                                 <span className="text-sm font-medium text-slate-800">{u.name}</span>
                               </div>
                             </td>
-                            <td className="py-3 px-4 text-sm text-slate-500">{u.email}</td>
+                            <td className="py-3 px-4">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700">
+                                <Globe className="w-3.5 h-3.5 text-indigo-500" />
+                                {u.timezone || 'N/A'}
+                              </span>
+                            </td>
                             <td className="py-3 px-4">
                               <span className={`text-xs font-bold px-2 py-1 rounded-lg ${u.platform === 'android' ? 'bg-emerald-50 text-emerald-600' : 'bg-blue-50 text-blue-600'}`}>
                                 {u.platform === 'android' ? 'Android' : (u.platform === 'ios' ? 'iOS' : 'Other')}

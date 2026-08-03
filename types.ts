@@ -67,10 +67,13 @@ export interface DailyTrendData {
 export interface TimezoneData {
   name: string;
   value: number;
+  flag?: string;
+  premiumUsers?: number;
 }
 
 export interface AnalyticsSummary {
   totalUsers: number;
+  rangeUsers?: number;
   premiumUsers: number;
   todaySolvedCases: number;
   conversionRate: number;
