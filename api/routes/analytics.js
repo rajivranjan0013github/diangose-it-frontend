@@ -14,8 +14,20 @@ import {
     getActiveUsersByDate,
     getActiveQuizUsersByDate
 } from '../controllers/analyticsController.js';
+import { createRateLimit } from '../middleware/rateLimit.js';
+import { getCampaignUsers, sendCampaignNotification } from '../controllers/campaignController.js';
 
 const router = express.Router();
+const notificationRateLimit = createRateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    message: 'Too many notification requests. Please try again later.',
+});
+const campaignRateLimit = createRateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 5,
+    message: 'Too many campaign sends. Please try again later.',
+});
 
 // Main dashboard summary - all data in one call
 router.get('/summary', getSummary);
@@ -37,6 +49,18 @@ router.get('/users/recent', getRecentUsers);
 
 // Timezone distribution
 router.get('/users/timezones', getTimezoneDistribution);
+
+// Send a push notification to a specific user
+router.post('/users/:userId/send-notification', notificationRateLimit, sendNotificationToUser);
+
+// Send a push notification to topic subscribers
+router.post('/notifications/send-by-topic', notificationRateLimit, sendNotificationByTopic);
+
+// Preview users matching notification campaign filters
+router.get('/campaigns/users', getCampaignUsers);
+
+// Send a notification to all token-bearing users matching campaign filters
+router.post('/campaigns/send-notification', campaignRateLimit, sendCampaignNotification);
 
 // Get specific user details with gameplay history
 router.get('/users/:userId', getUserDetails);

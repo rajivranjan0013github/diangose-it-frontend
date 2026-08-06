@@ -1,4 +1,4 @@
-import { AnalyticsSummary, User, UserDetails, Case, Category, SendNotificationRequest } from './types';
+import { AnalyticsSummary, User, UserDetails, Case, Category, SendNotificationRequest, DemographyData, CampaignFilters, CampaignUsersResponse, CampaignSendResponse } from './types';
 
 const API_URL = '/api/analytics';
 
@@ -19,7 +19,7 @@ const secureFetch = async (url: string, options: RequestInit = {}) => {
     // If we get an unauthorized error, we might want to clear the password
     if (response.status === 401) {
         localStorage.removeItem('admin_password');
-        // window.location.reload(); // Causing loops
+        window.dispatchEvent(new Event('admin-unauthorized'));
         throw new Error('Unauthorized');
     }
 
@@ -123,7 +123,7 @@ export const sendNotification = async (userId: string, notification: SendNotific
     });
     if (!response.ok) {
         const error = await response.json();
-        throw new Error(error.error || 'Failed to send notification');
+        throw new Error(error.details ? `${error.error}: ${error.details}` : (error.error || 'Failed to send notification'));
     }
     return response.json();
 };
@@ -141,7 +141,7 @@ export const sendNotificationByTopic = async (topic: string, notification: SendN
     });
     if (!response.ok) {
         const error = await response.json();
-        throw new Error(error.error || 'Failed to send notification');
+        throw new Error(error.details ? `${error.error}: ${error.details}` : (error.error || 'Failed to send notification'));
     }
     return response.json();
 };
@@ -200,14 +200,6 @@ export const fetchActiveQuizUsersByDate = async (date: string): Promise<ActiveUs
     return response.json();
 };
 
-export interface DemographyData {
-    countries: { name: string; flag: string; value: number; premiumUsers: number }[];
-    totalUsers: number;
-    premiumUsers: number;
-    conversionRate: number;
-    topMarket: { name: string; flag: string; value: number; premiumUsers: number } | null;
-}
-
 export const fetchDemographyData = async (range?: DateRangeParam): Promise<DemographyData> => {
     let url = `${API_URL}/users/timezones`;
     if (typeof range === 'number' && range > 0) {
@@ -218,6 +210,50 @@ export const fetchDemographyData = async (range?: DateRangeParam): Promise<Demog
     const response = await secureFetch(url);
     if (!response.ok) {
         throw new Error('Failed to fetch demography data');
+    }
+    return response.json();
+};
+
+const campaignFilterParams = (filters: CampaignFilters) => {
+    const params = new URLSearchParams();
+    if (filters.startDate) params.set('startDate', filters.startDate);
+    if (filters.endDate) params.set('endDate', filters.endDate);
+    if (filters.premium !== 'all') params.set('premium', filters.premium);
+    if (filters.minCases) params.set('minCases', filters.minCases);
+    if (filters.maxCases) params.set('maxCases', filters.maxCases);
+    if (filters.search.trim()) params.set('search', filters.search.trim());
+    filters.countries.forEach(country => params.append('country', country));
+    return params;
+};
+
+export const fetchCampaignUsers = async (
+    filters: CampaignFilters,
+    page = 1,
+    limit = 20
+): Promise<CampaignUsersResponse> => {
+    const params = campaignFilterParams(filters);
+    params.set('page', String(page));
+    params.set('limit', String(limit));
+    const response = await secureFetch(`${API_URL}/campaigns/users?${params.toString()}`);
+    if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || 'Failed to fetch campaign users');
+    }
+    return response.json();
+};
+
+export const sendCampaignNotification = async (
+    filters: CampaignFilters,
+    notification: SendNotificationRequest
+): Promise<CampaignSendResponse> => {
+    const response = await secureFetch(`${API_URL}/campaigns/send-notification`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filters, ...notification }),
+    });
+    if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.details ? `${error.error}: ${error.details}` : (error.error || 'Failed to send campaign'));
     }
     return response.json();
 };

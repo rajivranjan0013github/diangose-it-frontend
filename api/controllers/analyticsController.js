@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import connectDB from '../db/connect.js';
 import { sendToToken, sendToTokens, sendToTopic } from '../utils/Notification.js';
-import { groupTimezonesByCountry, getCountryFromTimezone, tzToCountryMap } from '../utils/countryMapper.js';
+import { groupTimezonesByCountry, getCountryFromTimezone, tzToCountryMap } from '../../shared/countryMapper.js';
 
 // Get the native MongoDB collections (no schemas needed, async to ensure DB connection is ready)
 const getCollections = async () => {
@@ -23,6 +23,59 @@ const getCollections = async () => {
 };
 
 const IST_OFFSET = 5.5 * 60 * 60 * 1000;
+const MAX_ANALYTICS_DAYS = 365;
+const MAX_PAGE_SIZE = 100;
+
+const parseBoundedInteger = (value, fallback, min, max) => {
+    if (value === undefined || value === null || value === '') return fallback;
+    if (Array.isArray(value) || !/^\d+$/.test(String(value))) return null;
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) && parsed >= min && parsed <= max ? parsed : null;
+};
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const isValidDateString = (value) => {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year
+        && date.getUTCMonth() === month - 1
+        && date.getUTCDate() === day;
+};
+
+const validateDateRange = (startDate, endDate) => {
+    if (!startDate && !endDate) return null;
+    if (!isValidDateString(startDate) || !isValidDateString(endDate)) {
+        return 'startDate and endDate must be valid dates in YYYY-MM-DD format';
+    }
+    if (startDate > endDate) return 'startDate must be on or before endDate';
+    return null;
+};
+
+const validateNotificationPayload = ({ title, body, data, imageUrl }) => {
+    if (typeof title !== 'string' || !title.trim() || title.length > 200) {
+        return 'Title is required and must be at most 200 characters';
+    }
+    if (typeof body !== 'string' || !body.trim() || body.length > 4000) {
+        return 'Body is required and must be at most 4000 characters';
+    }
+    if (data !== undefined) {
+        const isPlainObject = data !== null && typeof data === 'object' && !Array.isArray(data);
+        if (!isPlainObject || Object.values(data).some(value => typeof value !== 'string')) {
+            return 'Notification data must be an object containing only string values';
+        }
+    }
+    if (imageUrl !== undefined && imageUrl !== '') {
+        try {
+            const parsed = new URL(imageUrl);
+            if (!['http:', 'https:'].includes(parsed.protocol)) return 'Image URL must use HTTP or HTTPS';
+        } catch {
+            return 'Image URL must be a valid URL';
+        }
+    }
+    return null;
+};
 
 // Helper to get date string in YYYY-MM-DD format (IST)
 const getDateString = (date) => {
@@ -47,10 +100,17 @@ const getStartDate = (days) => {
 export const getSummary = async (req, res) => {
     try {
         const { days: daysParam, startDate: reqStartDate, endDate: reqEndDate } = req.query;
+        const rangeError = validateDateRange(reqStartDate, reqEndDate);
+        if (rangeError) return res.status(400).json({ error: rangeError });
+
+        const parsedDays = parseBoundedInteger(daysParam, 30, 1, MAX_ANALYTICS_DAYS);
+        if (parsedDays === null) {
+            return res.status(400).json({ error: `days must be an integer between 1 and ${MAX_ANALYTICS_DAYS}` });
+        }
         const { users, gameplays, quizzattempts } = await getCollections();
 
         let startDate, endDate, dateMatchFilter, isCustom = false;
-        let days = parseInt(daysParam) || 30;
+        let days = parsedDays;
 
         if (reqStartDate && reqEndDate) {
             isCustom = true;
@@ -229,7 +289,10 @@ export const getSummary = async (req, res) => {
  */
 export const getUserTrend = async (req, res) => {
     try {
-        const days = parseInt(req.query.days) || 30;
+        const days = parseBoundedInteger(req.query.days, 30, 1, MAX_ANALYTICS_DAYS);
+        if (days === null) {
+            return res.status(400).json({ error: `days must be an integer between 1 and ${MAX_ANALYTICS_DAYS}` });
+        }
         const { users } = await getCollections();
         const startDate = getStartDate(days);
 
@@ -257,7 +320,10 @@ export const getUserTrend = async (req, res) => {
  */
 export const getGameplayTrend = async (req, res) => {
     try {
-        const days = parseInt(req.query.days) || 30;
+        const days = parseBoundedInteger(req.query.days, 30, 1, MAX_ANALYTICS_DAYS);
+        if (days === null) {
+            return res.status(400).json({ error: `days must be an integer between 1 and ${MAX_ANALYTICS_DAYS}` });
+        }
         const { gameplays } = await getCollections();
         const startDate = getStartDate(days);
 
@@ -285,19 +351,31 @@ export const getGameplayTrend = async (req, res) => {
  */
 export const getRecentUsers = async (req, res) => {
     try {
-        const page = parseInt(req.query.page) || 1;
-        const limit = parseInt(req.query.limit) || 15;
-        const search = req.query.search || '';
-        const countryFilter = req.query.country || '';
+        const page = parseBoundedInteger(req.query.page, 1, 1, 1000000);
+        const limit = parseBoundedInteger(req.query.limit, 15, 1, MAX_PAGE_SIZE);
+        if (page === null || limit === null) {
+            return res.status(400).json({ error: `page must be positive and limit must be between 1 and ${MAX_PAGE_SIZE}` });
+        }
+
+        if ((req.query.search !== undefined && typeof req.query.search !== 'string')
+            || (req.query.country !== undefined && typeof req.query.country !== 'string')) {
+            return res.status(400).json({ error: 'Search and country values must be strings' });
+        }
+        const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+        const countryFilter = typeof req.query.country === 'string' ? req.query.country.trim() : '';
+        if (search.length > 100 || countryFilter.length > 100) {
+            return res.status(400).json({ error: 'Search and country values must be at most 100 characters' });
+        }
         const skip = (page - 1) * limit;
         const { users, gameplays } = await getCollections();
 
         // Build query object
         const query = {};
         if (search) {
+            const safeSearch = escapeRegex(search);
             query.$or = [
-                { name: { $regex: search, $options: 'i' } },
-                { email: { $regex: search, $options: 'i' } }
+                { name: { $regex: safeSearch, $options: 'i' } },
+                { email: { $regex: safeSearch, $options: 'i' } }
             ];
         }
         if (countryFilter) {
@@ -307,7 +385,7 @@ export const getRecentUsers = async (req, res) => {
             if (matchedTzs.length > 0) {
                 query.timezone = { $in: matchedTzs };
             } else {
-                query.timezone = { $regex: countryFilter, $options: 'i' };
+                query.timezone = { $regex: escapeRegex(countryFilter), $options: 'i' };
             }
         }
 
@@ -401,6 +479,13 @@ export const getRecentUsers = async (req, res) => {
 export const getTimezoneDistribution = async (req, res) => {
     try {
         const { days: daysParam, startDate: reqStartDate, endDate: reqEndDate } = req.query;
+        const rangeError = validateDateRange(reqStartDate, reqEndDate);
+        if (rangeError) return res.status(400).json({ error: rangeError });
+
+        const days = parseBoundedInteger(daysParam, null, 1, MAX_ANALYTICS_DAYS);
+        if (daysParam !== undefined && days === null) {
+            return res.status(400).json({ error: `days must be an integer between 1 and ${MAX_ANALYTICS_DAYS}` });
+        }
         const { users } = await getCollections();
 
         const matchFilter = { timezone: { $ne: null } };
@@ -411,8 +496,8 @@ export const getTimezoneDistribution = async (req, res) => {
             const endDate = new Date(`${reqEndDate}T23:59:59.999+05:30`);
             dateQuery = { $gte: startDate, $lte: endDate };
             matchFilter.createdAt = dateQuery;
-        } else if (daysParam && parseInt(daysParam) > 0) {
-            dateQuery = { $gte: getStartDate(parseInt(daysParam)) };
+        } else if (days !== null) {
+            dateQuery = { $gte: getStartDate(days) };
             matchFilter.createdAt = dateQuery;
         }
 
@@ -488,7 +573,7 @@ export const getUserDetails = async (req, res) => {
         // Calculate stats
         const totalGames = userGameplays.length;
         const completedGames = userGameplays.filter(g => g.status === 'completed').length;
-        const inProgressGames = userGameplays.filter(g => g.status === 'in-progress').length;
+        const inProgressGames = userGameplays.filter(g => g.status === 'in_progress').length;
 
         // Calculate total time played (in minutes)
         let totalTimeMinutes = 0;
@@ -530,6 +615,7 @@ export const getUserDetails = async (req, res) => {
                 gender: user.gender,
                 platform: user.platform,
                 isPremium: user.isPremium,
+                hasFcmToken: Boolean(user.fcmToken),
                 timezone: user.timezone,
                 country: countryInfo.country,
                 flag: countryInfo.flag,
@@ -642,15 +728,14 @@ function fillMissingDateRangeWithUsers(data, startDateStr, endDateStr) {
  * Send a push notification to a specific user
  */
 export const sendNotificationToUser = async (req, res) => {
+    let usersCollection = null;
+    let notificationUser = null;
     try {
         const { userId } = req.params;
-        const { title, body, data = {}, imageUrl } = req.body;
-        const { users } = await getCollections();
+        const { title, body, data, imageUrl } = req.body || {};
 
-        // Validate required fields
-        if (!title || !body) {
-            return res.status(400).json({ error: 'Title and body are required' });
-        }
+        const payloadError = validateNotificationPayload({ title, body, data, imageUrl });
+        if (payloadError) return res.status(400).json({ error: payloadError });
 
         // Validate ObjectId
         if (!mongoose.Types.ObjectId.isValid(userId)) {
@@ -658,12 +743,15 @@ export const sendNotificationToUser = async (req, res) => {
         }
 
         const objectId = new mongoose.Types.ObjectId(userId);
+        const { users } = await getCollections();
+        usersCollection = users;
 
         // Fetch user with FCM token
         const user = await users.findOne(
             { _id: objectId },
             { projection: { _id: 1, name: 1, email: 1, fcmToken: 1 } }
         );
+        notificationUser = user;
 
         if (!user) {
             return res.status(404).json({ error: 'User not found' });
@@ -681,7 +769,7 @@ export const sendNotificationToUser = async (req, res) => {
             user.fcmToken,
             title,
             body,
-            data,
+            data || {},
             imageUrl
         );
 
@@ -703,11 +791,26 @@ export const sendNotificationToUser = async (req, res) => {
     } catch (error) {
         console.error('Error in sendNotificationToUser:', error);
 
+        const firebaseCode = error?.code || error?.errorInfo?.code;
+        const isUnregistered = firebaseCode === 'messaging/registration-token-not-registered';
+
+        if (isUnregistered && usersCollection && notificationUser?.fcmToken) {
+            try {
+                await usersCollection.updateOne(
+                    { _id: notificationUser._id, fcmToken: notificationUser.fcmToken },
+                    { $unset: { fcmToken: '' } }
+                );
+            } catch (cleanupError) {
+                console.error('Failed to remove stale FCM token:', cleanupError);
+            }
+        }
+
         // Handle Firebase errors specifically
-        if (error.code?.startsWith('messaging/')) {
+        if (firebaseCode?.startsWith('messaging/')) {
             return res.status(400).json({
                 error: 'Failed to send notification',
-                details: error.message
+                details: error.message,
+                tokenInvalidated: isUnregistered
             });
         }
 
@@ -825,11 +928,14 @@ export const getCasesByCategory = async (req, res) => {
  */
 export const sendNotificationByTopic = async (req, res) => {
     try {
-        const { topic, title, body, imageUrl, data } = req.body;
+        const { topic, title, body, imageUrl, data } = req.body || {};
 
-        if (!topic || !title || !body) {
-            return res.status(400).json({ error: 'Topic, title, and body are required' });
+        if (typeof topic !== 'string' || !/^[a-zA-Z0-9-_.~%]{1,900}$/.test(topic)) {
+            return res.status(400).json({ error: 'Topic contains invalid characters or is too long' });
         }
+
+        const payloadError = validateNotificationPayload({ title, body, data, imageUrl });
+        if (payloadError) return res.status(400).json({ error: payloadError });
 
         const resp = await sendToTopic(topic, title, body, data || {}, imageUrl);
 
@@ -840,7 +946,9 @@ export const sendNotificationByTopic = async (req, res) => {
         });
     } catch (error) {
         console.error('Error in sendNotificationByTopic:', error);
-        res.status(500).json({
+        const firebaseCode = error?.code || error?.errorInfo?.code;
+        const status = firebaseCode?.startsWith('messaging/') ? 400 : 500;
+        res.status(status).json({
             error: 'Failed to send topic notification',
             details: error.message
         });
@@ -854,12 +962,11 @@ export const sendNotificationByTopic = async (req, res) => {
 export const getActiveUsersByDate = async (req, res) => {
     try {
         const { date } = req.params; // Expected format: YYYY-MM-DD
-        const { users, gameplays } = await getCollections();
 
-        // Validate date format
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-            return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
+        if (!isValidDateString(date)) {
+            return res.status(400).json({ error: 'Invalid date. Use a real calendar date in YYYY-MM-DD format' });
         }
+        const { users, gameplays } = await getCollections();
 
         // Parse the date in IST and convert to UTC range
         const [year, month, day] = date.split('-').map(Number);
@@ -936,12 +1043,11 @@ export const getActiveUsersByDate = async (req, res) => {
 export const getActiveQuizUsersByDate = async (req, res) => {
     try {
         const { date } = req.params; // Expected format: YYYY-MM-DD
-        const { users, quizzattempts } = await getCollections();
 
-        // Validate date format
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-            return res.status(400).json({ error: 'Invalid date format. Use YYYY-MM-DD' });
+        if (!isValidDateString(date)) {
+            return res.status(400).json({ error: 'Invalid date. Use a real calendar date in YYYY-MM-DD format' });
         }
+        const { users, quizzattempts } = await getCollections();
 
         // Parse the date in IST and convert to UTC range
         const [year, month, day] = date.split('-').map(Number);

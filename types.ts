@@ -75,6 +75,14 @@ export interface TimezoneData {
   iosUsers?: number;
 }
 
+export interface DemographyData {
+  countries: { name: string; flag: string; value: number; premiumUsers: number }[];
+  totalUsers: number;
+  premiumUsers: number;
+  conversionRate: number;
+  topMarket: { name: string; flag: string; value: number; premiumUsers: number } | null;
+}
+
 export interface AnalyticsSummary {
   totalUsers: number;
   rangeUsers?: number;
@@ -108,6 +116,7 @@ export interface UserDetails {
     gender: string;
     platform: string;
     isPremium: boolean;
+    hasFcmToken: boolean;
     timezone: string | null;
     createdAt: string;
   };
@@ -139,4 +148,50 @@ export interface SendNotificationRequest {
   body: string;
   data?: Record<string, string>;
   imageUrl?: string;
+}
+
+export interface CampaignFilters {
+  startDate: string;
+  endDate: string;
+  premium: 'all' | 'true' | 'false';
+  minCases: string;
+  maxCases: string;
+  search: string;
+  countries: string[];
+}
+
+export interface CampaignUser {
+  _id: string;
+  name: string;
+  email: string;
+  platform: string;
+  isPremium: boolean;
+  createdAt: string;
+  timezone?: string | null;
+  country?: string;
+  flag?: string;
+  casesPlayed: number;
+  hasFcmToken: boolean;
+}
+
+export interface CampaignUsersResponse {
+  users: CampaignUser[];
+  summary: {
+    total: number;
+    withToken: number;
+  };
+  pagination: {
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+}
+
+export interface CampaignSendResponse {
+  success: boolean;
+  matchedUsers: number;
+  attempted: number;
+  successCount: number;
+  failureCount: number;
+  invalidTokensRemoved: number;
 }

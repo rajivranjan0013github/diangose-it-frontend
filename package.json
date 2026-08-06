@@ -8,7 +8,8 @@
     "dev:backend": "node api/index.js",
     "dev:frontend": "vite",
     "dev:vercel": "vercel dev",
-    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "deploy": "vercel --prod"
   },

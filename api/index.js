@@ -1,13 +1,13 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
+import { timingSafeEqual } from 'node:crypto';
 import connectDB from './db/connect.js';
 import analyticsRoutes from './routes/analytics.js';
-
-// Load environment variables from the project root .env file
-dotenv.config();
+import { createRateLimit } from './middleware/rateLimit.js';
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Middleware
 app.use(cors({
@@ -16,8 +16,45 @@ app.use(cors({
 }));
 app.use(express.json());
 
-// Ensure DB is connected before handling any request
-app.use(async (req, res, next) => {
+// Liveness must not depend on authentication or MongoDB availability.
+app.get('/health', (req, res) => {
+    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+const apiRateLimit = createRateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 300,
+});
+
+app.use('/api', apiRateLimit);
+
+// Authenticate before performing database work. Missing configuration fails closed.
+app.use('/api', (req, res, next) => {
+    const adminPassword = process.env.ADMIN_PASSWORD;
+    const providedPassword = req.headers['x-admin-password'];
+
+    if (!adminPassword) {
+        console.error('ADMIN_PASSWORD is not configured');
+        return res.status(503).json({ error: 'Server authentication is not configured' });
+    }
+
+    if (typeof providedPassword !== 'string') {
+        return res.status(401).json({ error: 'Unauthorized: Invalid admin password' });
+    }
+
+    const expected = Buffer.from(adminPassword);
+    const provided = Buffer.from(providedPassword);
+    const matches = expected.length === provided.length && timingSafeEqual(expected, provided);
+
+    if (!matches) {
+        return res.status(401).json({ error: 'Unauthorized: Invalid admin password' });
+    }
+
+    next();
+});
+
+// Ensure DB is connected only after authentication succeeds.
+app.use('/api', async (req, res, next) => {
     try {
         await connectDB();
         next();
@@ -27,28 +64,8 @@ app.use(async (req, res, next) => {
     }
 });
 
-// Admin Password Protection Middleware
-app.use((req, res, next) => {
-    // Skip protection for health check
-    if (req.path === '/health') return next();
-
-    const adminPassword = process.env.ADMIN_PASSWORD;
-    const providedPassword = req.headers['x-admin-password'];
-
-    if (!adminPassword || providedPassword === adminPassword) {
-        next();
-    } else {
-        res.status(401).json({ error: 'Unauthorized: Invalid admin password' });
-    }
-});
-
 // Routes
 app.use('/api/analytics', analyticsRoutes);
-
-// Health check
-app.get('/health', (req, res) => {
-    res.json({ status: 'ok', timestamp: new Date().toISOString() });
-});
 
 if (!process.env.VERCEL) {
     const PORT = process.env.PORT || 5050;
@@ -58,4 +75,3 @@ if (!process.env.VERCEL) {
 }
 
 export default app;
-

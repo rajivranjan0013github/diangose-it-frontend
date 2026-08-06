@@ -38,10 +38,16 @@ curl http://localhost:3000/api/analytics/summary \
 Frontend-only development is still available:
 
 ```bash
-npm run dev
+npm run dev:frontend
 ```
 
 Use frontend-only mode when you do not need the local API.
+
+Run the same type check enforced by production builds:
+
+```bash
+npm run typecheck
+```
 
 ## Environment Variables
 

@@ -3,15 +3,15 @@ import { admin } from '../config/firebase-config.js';
 export async function sendToToken(token, title, body, data = {}, imageUrl) {
   const message = {
     token, // device registration token
-    notification: { title, body, imageUrl },
+    notification: { title, body, ...(imageUrl ? { imageUrl } : {}) },
     data,               // optional key-value payload (strings)
     android: {
       priority: 'high',
-      notification: imageUrl ? { imageUrl } : undefined
+      ...(imageUrl ? { notification: { imageUrl } } : {})
     }, // optional platform fields
     apns: {
       headers: { 'apns-priority': '10' },
-      fcm_options: imageUrl ? { image: imageUrl } : undefined
+      ...(imageUrl ? { fcm_options: { image: imageUrl } } : {})
     },
   };
 
@@ -41,15 +41,15 @@ export async function sendToTokens(tokens = [], title, body, data = {}, imageUrl
 
   const message = {
     tokens,
-    notification: { title, body, imageUrl },
+    notification: { title, body, ...(imageUrl ? { imageUrl } : {}) },
     data,
     android: {
       priority: 'high',
-      notification: imageUrl ? { imageUrl } : undefined
+      ...(imageUrl ? { notification: { imageUrl } } : {})
     },
     apns: {
       headers: { 'apns-priority': '10' },
-      fcm_options: imageUrl ? { image: imageUrl } : undefined
+      ...(imageUrl ? { fcm_options: { image: imageUrl } } : {})
     },
   };
 
@@ -94,15 +94,15 @@ export async function sendToTopic(topic, title, body, data = {}, imageUrl) {
 
   const message = {
     topic,
-    notification: { title, body, imageUrl },
+    notification: { title, body, ...(imageUrl ? { imageUrl } : {}) },
     data,
     android: {
       priority: 'high',
-      notification: imageUrl ? { imageUrl } : undefined
+      ...(imageUrl ? { notification: { imageUrl } } : {})
     },
     apns: {
       headers: { 'apns-priority': '10' },
-      fcm_options: imageUrl ? { image: imageUrl } : undefined
+      ...(imageUrl ? { fcm_options: { image: imageUrl } } : {})
     },
   };
 

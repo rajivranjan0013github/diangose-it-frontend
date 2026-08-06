@@ -31,16 +31,19 @@ import {
   LogOut,
   ArrowUpDown,
   ArrowDown,
-  ArrowUp
+  ArrowUp,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
 import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, AreaChart, Area, BarChart, Bar, ReferenceLine
 } from 'recharts';
-import { fetchSummary, fetchRecentUsers, fetchPaginatedUsers, PaginatedUsersResponse, fetchUserDetails, sendNotification, sendNotificationByTopic, fetchCases, fetchCategories, fetchCasesByCategory, fetchActiveUsersByDate, fetchActiveQuizUsersByDate, ActiveUsersByDateResponse, fetchDemographyData, DemographyData, formatJoinedDate } from './api';
-import { TimeRange, AnalyticsSummary, User, UserDetails, Case, Category, SendNotificationRequest } from './types';
+import { fetchSummary, fetchRecentUsers, fetchPaginatedUsers, PaginatedUsersResponse, fetchUserDetails, sendNotification, sendNotificationByTopic, fetchCases, fetchCategories, fetchCasesByCategory, fetchActiveUsersByDate, fetchActiveQuizUsersByDate, ActiveUsersByDateResponse, fetchDemographyData, formatJoinedDate } from './api';
+import { TimeRange, AnalyticsSummary, User, UserDetails, Case, Category, SendNotificationRequest, DemographyData } from './types';
 import { GlobalReach } from './components/GlobalReach';
 import { CountryUserList } from './components/CountryUserList';
+import { NotificationCampaign } from './components/NotificationCampaign';
 
 const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6'];
 
@@ -51,9 +54,8 @@ const StatsCard = ({ title, value, icon: Icon, trend, color, subText }: any) => 
       <div className="flex items-baseline gap-2">
         <h3 className="text-2xl font-bold text-slate-800">{value}</h3>
         {trend && (
-          <span className={`text-xs font-bold px-2 py-0.5 rounded-md ${
-            trend.startsWith('+') ? 'bg-emerald-50 text-emerald-600 border border-emerald-200' : 'bg-rose-50 text-rose-600 border border-rose-200'
-          }`}>
+          <span className={`text-xs font-bold px-2 py-0.5 rounded-md ${trend.startsWith('+') ? 'bg-emerald-50 text-emerald-600 border border-emerald-200' : 'bg-rose-50 text-rose-600 border border-rose-200'
+            }`}>
             {trend}
           </span>
         )}
@@ -99,6 +101,9 @@ export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(!!localStorage.getItem('admin_password'));
   const [passwordInput, setPasswordInput] = useState('');
   const [authError, setAuthError] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
+    () => localStorage.getItem('sidebar_collapsed') === 'true'
+  );
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -109,9 +114,11 @@ export default function App() {
       ? 'globalreach'
       : location.pathname.startsWith('/users')
         ? (location.pathname.match(/^\/users\/([a-f0-9]{24})$/i) ? 'userdetails' : 'userlist')
-        : location.pathname.startsWith('/cases')
-          ? 'cases'
-          : 'overview';
+        : location.pathname.startsWith('/campaign')
+          ? 'campaign'
+          : location.pathname.startsWith('/cases')
+            ? 'cases'
+            : 'overview';
 
   const todayStr = new Date().toISOString().split('T')[0];
   const thirtyDaysAgoStr = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
@@ -191,6 +198,14 @@ export default function App() {
     window.location.reload();
   };
 
+  const toggleSidebar = () => {
+    setIsSidebarCollapsed(current => {
+      const next = !current;
+      localStorage.setItem('sidebar_collapsed', String(next));
+      return next;
+    });
+  };
+
   // Fetch summary data when timeRange changes
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -220,57 +235,18 @@ export default function App() {
     loadData();
   }, [timeRange, isAuthenticated]);
 
-  if (!isAuthenticated) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-900 font-sans p-4">
-        <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden p-8 animate-in fade-in zoom-in duration-300">
-          <div className="flex justify-center mb-8">
-            <div className="bg-indigo-600 p-4 rounded-2xl shadow-xl shadow-indigo-500/20">
-              <Gamepad2 className="w-10 h-10 text-white" />
-            </div>
-          </div>
-
-          <div className="text-center mb-10">
-            <h1 className="text-3xl font-bold text-slate-900 mb-2">Welcome Back</h1>
-            <p className="text-slate-500">Please enter the admin password to access the dashboard.</p>
-          </div>
-
-          <form onSubmit={handleLogin} className="space-y-6">
-            <div>
-              <label className="block text-sm font-bold text-slate-700 mb-2">Admin Password</label>
-              <input
-                type="password"
-                placeholder="••••••••"
-                value={passwordInput}
-                onChange={(e) => setPasswordInput(e.target.value)}
-                className={`w-full bg-slate-50 border ${authError ? 'border-rose-500 ring-rose-500/10' : 'border-slate-200 focus:border-indigo-500 ring-indigo-500/10'} rounded-2xl px-5 py-4 text-slate-800 focus:outline-none focus:ring-4 transition-all`}
-                autoFocus
-              />
-              {authError && (
-                <p className="text-rose-500 text-xs font-bold mt-3 animate-bounce">
-                  Invalid password. Please try again.
-                </p>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              className="w-full bg-indigo-600 text-white py-4 rounded-2xl font-bold shadow-lg shadow-indigo-600/20 hover:bg-indigo-700 active:scale-[0.98] transition-all"
-            >
-              Enter Dashboard
-            </button>
-          </form>
-
-          <p className="mt-10 text-center text-xs text-slate-400">
-            Protected personal analytics website &copy; {new Date().getFullYear()}
-          </p>
-        </div>
-      </div>
-    );
-  }
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      setIsAuthenticated(false);
+      setAuthError(true);
+    };
+    window.addEventListener('admin-unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('admin-unauthorized', handleUnauthorized);
+  }, []);
 
   // Fetch paginated users when page changes or tab changes to userlist
   useEffect(() => {
+    if (!isAuthenticated) return;
     if (activeTab === 'userlist') {
       const loadPaginatedUsers = async () => {
         setPageLoading(true);
@@ -287,7 +263,7 @@ export default function App() {
       };
       loadPaginatedUsers();
     }
-  }, [activeTab, currentPage, activeSearchTerm]);
+  }, [activeTab, currentPage, activeSearchTerm, isAuthenticated]);
 
   // Reset page when active search changes
   useEffect(() => {
@@ -296,6 +272,7 @@ export default function App() {
 
   // Fetch categories when cases tab is active
   useEffect(() => {
+    if (!isAuthenticated) return;
     if (activeTab === 'cases') {
       setSelectedCategory(null); // Reset selected category when switching to cases tab
       const loadCategories = async () => {
@@ -311,10 +288,11 @@ export default function App() {
       };
       loadCategories();
     }
-  }, [activeTab]);
+  }, [activeTab, isAuthenticated]);
 
   // Listen for direct URL route changes to /users/:userId
   useEffect(() => {
+    if (!isAuthenticated) return;
     const match = location.pathname.match(/^\/users\/([a-f0-9]{24})$/i);
     if (match) {
       const userId = match[1];
@@ -325,7 +303,7 @@ export default function App() {
         .catch(err => console.error('Failed to fetch user details:', err))
         .finally(() => setUserDetailsLoading(false));
     }
-  }, [location.pathname]);
+  }, [location.pathname, isAuthenticated]);
 
   const handleSearch = () => {
     setActiveSearchTerm(userSearchTerm);
@@ -535,6 +513,55 @@ export default function App() {
     }
   };
 
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-900 font-sans p-4">
+        <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden p-8 animate-in fade-in zoom-in duration-300">
+          <div className="flex justify-center mb-8">
+            <div className="bg-indigo-600 p-4 rounded-2xl shadow-xl shadow-indigo-500/20">
+              <Gamepad2 className="w-10 h-10 text-white" />
+            </div>
+          </div>
+
+          <div className="text-center mb-10">
+            <h1 className="text-3xl font-bold text-slate-900 mb-2">Welcome Back</h1>
+            <p className="text-slate-500">Please enter the admin password to access the dashboard.</p>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-6">
+            <div>
+              <label className="block text-sm font-bold text-slate-700 mb-2">Admin Password</label>
+              <input
+                type="password"
+                placeholder="••••••••"
+                value={passwordInput}
+                onChange={(e) => setPasswordInput(e.target.value)}
+                className={`w-full bg-slate-50 border ${authError ? 'border-rose-500 ring-rose-500/10' : 'border-slate-200 focus:border-indigo-500 ring-indigo-500/10'} rounded-2xl px-5 py-4 text-slate-800 focus:outline-none focus:ring-4 transition-all`}
+                autoFocus
+              />
+              {authError && (
+                <p className="text-rose-500 text-xs font-bold mt-3 animate-bounce">
+                  Invalid password. Please try again.
+                </p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              className="w-full bg-indigo-600 text-white py-4 rounded-2xl font-bold shadow-lg shadow-indigo-600/20 hover:bg-indigo-700 active:scale-[0.98] transition-all"
+            >
+              Enter Dashboard
+            </button>
+          </form>
+
+          <p className="mt-10 text-center text-xs text-slate-400">
+            Protected personal analytics website &copy; {new Date().getFullYear()}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   if (error) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
@@ -556,13 +583,27 @@ export default function App() {
   return (
     <div className="min-h-screen flex bg-slate-50 font-sans">
       {/* Sidebar */}
-      <aside className="w-48 bg-slate-900 text-white hidden lg:flex flex-col justify-between fixed h-full border-r border-slate-800">
+      <aside className={`${isSidebarCollapsed ? 'w-16' : 'w-48'} bg-slate-900 text-white hidden lg:flex flex-col justify-between fixed h-full border-r border-slate-800 transition-[width] duration-300`}>
         <div className="p-3.5">
-          <div className="flex items-center gap-2 mb-6 px-1">
-            <div className="bg-indigo-500 p-1.5 rounded-lg shadow-lg shadow-indigo-500/20">
-              <Gamepad2 className="w-4 h-4" />
+          <div className={`flex ${isSidebarCollapsed ? 'flex-col gap-3' : 'items-center justify-between'} mb-6 px-1`}>
+            <div className="flex items-center gap-2">
+              <div className="bg-indigo-500 p-1.5 rounded-lg shadow-lg shadow-indigo-500/20">
+                <Gamepad2 className="w-4 h-4" />
+              </div>
+              {!isSidebarCollapsed && (
+                <h1 className="text-base font-bold tracking-tight text-white">Diagnose <span className="text-indigo-400">It</span></h1>
+              )}
             </div>
-            <h1 className="text-base font-bold tracking-tight text-white">Diagnose <span className="text-indigo-400">It</span></h1>
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              title={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!isSidebarCollapsed}
+              className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+            >
+              {isSidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+            </button>
           </div>
 
           <nav className="space-y-1">
@@ -570,37 +611,42 @@ export default function App() {
               { id: 'overview', path: '/', icon: LayoutDashboard, label: 'Analytics Hub' },
               { id: 'userlist', path: '/users', icon: List, label: 'User List' },
               { id: 'globalreach', path: '/global-reach', icon: Globe, label: 'Demography' },
+              { id: 'campaign', path: '/campaign', icon: Bell, label: 'Campaign' },
               { id: 'cases', path: '/cases', icon: Library, label: 'Cases' },
             ].map((item) => (
               <button
                 key={item.id}
                 onClick={() => navigate(item.path)}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl transition-all cursor-pointer text-xs font-semibold ${activeTab === item.id
+                title={isSidebarCollapsed ? item.label : undefined}
+                aria-label={item.label}
+                className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center px-2' : 'gap-2.5 px-3'} py-2 rounded-xl transition-all cursor-pointer text-xs font-semibold ${activeTab === item.id
                   ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/20'
                   : 'text-slate-400 hover:bg-slate-800 hover:text-white'
                   }`}
               >
-                <item.icon className="w-4 h-4" />
-                <span className="truncate">{item.label}</span>
+                <item.icon className="w-4 h-4 flex-shrink-0" />
+                {!isSidebarCollapsed && <span className="truncate">{item.label}</span>}
               </button>
             ))}
           </nav>
         </div>
 
         {/* Bottom Logout Action */}
-        <div className="p-3.5 border-t border-slate-800/80">
+        <div className={`${isSidebarCollapsed ? 'p-2' : 'p-3.5'} border-t border-slate-800/80`}>
           <button
             onClick={handleLogout}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-all cursor-pointer"
+            title={isSidebarCollapsed ? 'Logout' : undefined}
+            aria-label="Logout"
+            className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center px-2' : 'gap-2.5 px-3'} py-2 rounded-xl text-xs font-semibold text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-all cursor-pointer`}
           >
-            <LogOut className="w-4 h-4" />
-            <span className="truncate">Logout</span>
+            <LogOut className="w-4 h-4 flex-shrink-0" />
+            {!isSidebarCollapsed && <span className="truncate">Logout</span>}
           </button>
         </div>
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 lg:ml-48 p-3 md:p-5">
+      <main className={`flex-1 ${isSidebarCollapsed ? 'lg:ml-16' : 'lg:ml-48'} p-3 md:p-5 transition-[margin] duration-300 min-w-0`}>
         {/* Header - Show on Analytics Hub & Global Reach */}
         {(activeTab === 'overview' || activeTab === 'globalreach') && (
           <header className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
@@ -670,6 +716,7 @@ export default function App() {
                     <input
                       type="date"
                       value={demoCustomStart}
+                      max={demoCustomEnd}
                       onChange={(e) => setDemoCustomStart(e.target.value)}
                       className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 focus:outline-none focus:border-indigo-500"
                     />
@@ -677,6 +724,7 @@ export default function App() {
                     <input
                       type="date"
                       value={demoCustomEnd}
+                      min={demoCustomStart}
                       onChange={(e) => setDemoCustomEnd(e.target.value)}
                       className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 focus:outline-none focus:border-indigo-500"
                     />
@@ -699,6 +747,7 @@ export default function App() {
                     <input
                       type="date"
                       value={customStart}
+                      max={customEnd}
                       onChange={(e) => setCustomStart(e.target.value)}
                       className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 focus:outline-none focus:border-indigo-500"
                     />
@@ -706,6 +755,7 @@ export default function App() {
                     <input
                       type="date"
                       value={customEnd}
+                      min={customStart}
                       onChange={(e) => setCustomEnd(e.target.value)}
                       className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 focus:outline-none focus:border-indigo-500"
                     />
@@ -730,6 +780,12 @@ export default function App() {
           <LoadingSpinner />
         ) : (
           <>
+            {activeTab === 'campaign' && (
+              <NotificationCampaign
+                countries={summary.timezoneDistribution.map(country => ({ name: country.name, flag: country.flag }))}
+              />
+            )}
+
             {activeTab === 'overview' && (
               <div className="space-y-8 animate-in fade-in duration-500">
                 {/* Core Metrics */}
@@ -1076,9 +1132,9 @@ export default function App() {
                             <td className="py-3 px-4">
                               <span className="text-sm font-bold text-indigo-600">{(u as any).casesPlayed || 0}</span>
                             </td>
-                             <td className="py-3 px-4 text-xs font-medium text-slate-500" title={new Date(u.createdAt).toLocaleString()}>
-                                {formatJoinedDate(u.createdAt)}
-                             </td>
+                            <td className="py-3 px-4 text-xs font-medium text-slate-500" title={new Date(u.createdAt).toLocaleString()}>
+                              {formatJoinedDate(u.createdAt)}
+                            </td>
                             <td className="py-3 px-4">
                               {u.isPremium ? (
                                 <span className="flex items-center gap-1 text-xs font-bold text-amber-500">
@@ -1312,6 +1368,16 @@ export default function App() {
                             <Crown className="w-4 h-4" /> Premium User
                           </span>
                         )}
+                        <span className={`text-sm px-4 py-2 rounded-full backdrop-blur-sm flex items-center gap-2 ${selectedUserDetails.user.hasFcmToken
+                            ? 'bg-emerald-500/30'
+                            : 'bg-rose-500/30'
+                          }`}>
+                          {selectedUserDetails.user.hasFcmToken ? (
+                            <><CheckCircle2 className="w-4 h-4" /> Token present</>
+                          ) : (
+                            <><Bell className="w-4 h-4" /> Token not present</>
+                          )}
+                        </span>
                         <span className="text-sm text-white/70">
                           👤 {selectedUserDetails.user.gender}
                         </span>
