@@ -33,7 +33,8 @@ import {
   ArrowDown,
   ArrowUp,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Menu
 } from 'lucide-react';
 import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -54,8 +55,9 @@ const StatsCard = ({ title, value, icon: Icon, trend, color, subText }: any) => 
       <div className="flex items-baseline gap-2">
         <h3 className="text-2xl font-bold text-slate-800">{value}</h3>
         {trend && (
-          <span className={`text-xs font-bold px-2 py-0.5 rounded-md ${trend.startsWith('+') ? 'bg-emerald-50 text-emerald-600 border border-emerald-200' : 'bg-rose-50 text-rose-600 border border-rose-200'
-            }`}>
+          <span className={`text-xs font-bold px-2 py-0.5 rounded-md ${
+            trend.startsWith('+') ? 'bg-emerald-50 text-emerald-600 border border-emerald-200' : 'bg-rose-50 text-rose-600 border border-rose-200'
+          }`}>
             {trend}
           </span>
         )}
@@ -104,6 +106,7 @@ export default function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
     () => localStorage.getItem('sidebar_collapsed') === 'true'
   );
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -116,9 +119,9 @@ export default function App() {
         ? (location.pathname.match(/^\/users\/([a-f0-9]{24})$/i) ? 'userdetails' : 'userlist')
         : location.pathname.startsWith('/campaign')
           ? 'campaign'
-          : location.pathname.startsWith('/cases')
-            ? 'cases'
-            : 'overview';
+        : location.pathname.startsWith('/cases')
+          ? 'cases'
+          : 'overview';
 
   const todayStr = new Date().toISOString().split('T')[0];
   const thirtyDaysAgoStr = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
@@ -581,7 +584,102 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex bg-slate-50 font-sans">
+    <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50 font-sans">
+      {/* Mobile Top Navigation Bar */}
+      <div className="lg:hidden bg-slate-900 text-white flex items-center justify-between px-4 py-3 border-b border-slate-800 sticky top-0 z-40">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            className="p-1.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white transition-colors cursor-pointer"
+            aria-label="Toggle Navigation Menu"
+          >
+            {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+          </button>
+          <div className="flex items-center gap-2">
+            <div className="bg-indigo-500 p-1.5 rounded-lg shadow-lg shadow-indigo-500/20">
+              <Gamepad2 className="w-4 h-4 text-white" />
+            </div>
+            <h1 className="text-base font-bold tracking-tight text-white">
+              Diagnose <span className="text-indigo-400">It</span>
+            </h1>
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile Navigation Drawer Backdrop & Menu */}
+      {isMobileMenuOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 flex">
+          {/* Backdrop */}
+          <div
+            className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-200"
+            onClick={() => setIsMobileMenuOpen(false)}
+          />
+
+          {/* Mobile Side Drawer */}
+          <div className="relative w-4/5 max-w-xs bg-slate-900 text-white h-full flex flex-col justify-between p-4 shadow-2xl z-10 animate-in slide-in-from-left duration-200">
+            <div>
+              <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-800">
+                <div className="flex items-center gap-2">
+                  <div className="bg-indigo-500 p-1.5 rounded-lg">
+                    <Gamepad2 className="w-4 h-4 text-white" />
+                  </div>
+                  <h2 className="text-base font-bold text-white">
+                    Diagnose <span className="text-indigo-400">It</span>
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <nav className="space-y-1">
+                {[
+                  { id: 'overview', path: '/', icon: LayoutDashboard, label: 'Analytics Hub' },
+                  { id: 'userlist', path: '/users', icon: List, label: 'User List' },
+                  { id: 'globalreach', path: '/global-reach', icon: Globe, label: 'Demography' },
+                  { id: 'campaign', path: '/campaign', icon: Bell, label: 'Campaign' },
+                  { id: 'cases', path: '/cases', icon: Library, label: 'Cases' },
+                ].map((item) => (
+                  <button
+                    key={item.id}
+                    onClick={() => {
+                      navigate(item.path);
+                      setIsMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all text-sm font-semibold cursor-pointer ${
+                      activeTab === item.id
+                        ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/20'
+                        : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    <item.icon className="w-5 h-5 flex-shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+              </nav>
+            </div>
+
+            <div className="pt-4 border-t border-slate-800">
+              <button
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  handleLogout();
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-all cursor-pointer"
+              >
+                <LogOut className="w-5 h-5 flex-shrink-0" />
+                <span>Logout</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Sidebar */}
       <aside className={`${isSidebarCollapsed ? 'w-16' : 'w-48'} bg-slate-900 text-white hidden lg:flex flex-col justify-between fixed h-full border-r border-slate-800 transition-[width] duration-300`}>
         <div className="p-3.5">
@@ -1132,9 +1230,9 @@ export default function App() {
                             <td className="py-3 px-4">
                               <span className="text-sm font-bold text-indigo-600">{(u as any).casesPlayed || 0}</span>
                             </td>
-                            <td className="py-3 px-4 text-xs font-medium text-slate-500" title={new Date(u.createdAt).toLocaleString()}>
-                              {formatJoinedDate(u.createdAt)}
-                            </td>
+                             <td className="py-3 px-4 text-xs font-medium text-slate-500" title={new Date(u.createdAt).toLocaleString()}>
+                                {formatJoinedDate(u.createdAt)}
+                             </td>
                             <td className="py-3 px-4">
                               {u.isPremium ? (
                                 <span className="flex items-center gap-1 text-xs font-bold text-amber-500">
@@ -1368,10 +1466,11 @@ export default function App() {
                             <Crown className="w-4 h-4" /> Premium User
                           </span>
                         )}
-                        <span className={`text-sm px-4 py-2 rounded-full backdrop-blur-sm flex items-center gap-2 ${selectedUserDetails.user.hasFcmToken
+                        <span className={`text-sm px-4 py-2 rounded-full backdrop-blur-sm flex items-center gap-2 ${
+                          selectedUserDetails.user.hasFcmToken
                             ? 'bg-emerald-500/30'
                             : 'bg-rose-500/30'
-                          }`}>
+                        }`}>
                           {selectedUserDetails.user.hasFcmToken ? (
                             <><CheckCircle2 className="w-4 h-4" /> Token present</>
                           ) : (
