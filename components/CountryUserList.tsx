@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Search, Users, Crown, Smartphone, Loader2, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowLeft, Search, Users, Crown, Smartphone, Loader2, X, ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import { User } from '../types';
 import { fetchPaginatedUsers, formatJoinedDate } from '../api';
 
@@ -196,6 +196,7 @@ export const CountryUserList: React.FC<CountryUserListProps> = ({ onUserClick })
                   <th className="text-left py-3 px-4">Cases Played</th>
                   <th className="text-left py-3 px-4">Joined Date</th>
                   <th className="text-left py-3 px-4">Status</th>
+                  <th className="text-right py-3 px-4">Activity</th>
                 </tr>
               </thead>
               <tbody>
@@ -231,6 +232,16 @@ export const CountryUserList: React.FC<CountryUserListProps> = ({ onUserClick })
                       ) : (
                         <span className="text-xs text-slate-400 font-medium">Free</span>
                       )}
+                    </td>
+                    <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        onClick={() => navigate(`/users/${u._id}/timeline`)}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100/80 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                        title="View Complete User Timeline"
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                        Timeline
+                      </button>
                     </td>
                   </tr>
                 ))}

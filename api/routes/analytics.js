@@ -6,6 +6,7 @@ import {
     getRecentUsers,
     getTimezoneDistribution,
     getUserDetails,
+    getUserTimeline,
     sendNotificationToUser,
     sendNotificationByTopic,
     getCases,
@@ -64,6 +65,9 @@ router.post('/campaigns/send-notification', campaignRateLimit, sendCampaignNotif
 
 // Get specific user details with gameplay history
 router.get('/users/:userId', getUserDetails);
+
+// Get complete chronological user activity timeline (Hybrid BigQuery + MongoDB)
+router.get('/users/:userId/timeline', getUserTimeline);
 
 // Get all cases
 router.get('/cases', getCases);

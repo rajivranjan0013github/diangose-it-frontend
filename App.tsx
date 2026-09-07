@@ -45,6 +45,7 @@ import { TimeRange, AnalyticsSummary, User, UserDetails, Case, Category, SendNot
 import { GlobalReach } from './components/GlobalReach';
 import { CountryUserList } from './components/CountryUserList';
 import { NotificationCampaign } from './components/NotificationCampaign';
+import { UserTimeline } from './components/UserTimeline';
 
 const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6'];
 
@@ -116,7 +117,11 @@ export default function App() {
     : location.pathname.startsWith('/global-reach')
       ? 'globalreach'
       : location.pathname.startsWith('/users')
-        ? (location.pathname.match(/^\/users\/([a-f0-9]{24})$/i) ? 'userdetails' : 'userlist')
+        ? (location.pathname.match(/^\/users\/([a-f0-9]{24})\/timeline$/i)
+            ? 'usertimeline'
+            : location.pathname.match(/^\/users\/([a-f0-9]{24})$/i)
+              ? 'userdetails'
+              : 'userlist')
         : location.pathname.startsWith('/campaign')
           ? 'campaign'
         : location.pathname.startsWith('/cases')
@@ -1199,6 +1204,7 @@ export default function App() {
                           <th className="text-left py-3 px-4 text-xs font-bold text-slate-500 uppercase">Cases</th>
                           <th className="text-left py-3 px-4 text-xs font-bold text-slate-500 uppercase">Joined</th>
                           <th className="text-left py-3 px-4 text-xs font-bold text-slate-500 uppercase">Status</th>
+                          <th className="text-right py-3 px-4 text-xs font-bold text-slate-500 uppercase">Activity</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1241,6 +1247,16 @@ export default function App() {
                               ) : (
                                 <span className="text-xs text-slate-400">Free</span>
                               )}
+                            </td>
+                            <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                onClick={() => navigate(`/users/${u._id}/timeline`)}
+                                className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                                title="View Complete User Timeline"
+                              >
+                                <Clock className="w-3.5 h-3.5" />
+                                Timeline
+                              </button>
                             </td>
                           </tr>
                         ))}
@@ -1428,6 +1444,11 @@ export default function App() {
               </div>
             )}
           </div>
+        )}
+
+        {/* Dedicated User Timeline Page */}
+        {activeTab === 'usertimeline' && (
+          <UserTimeline />
         )}
 
         {/* User Details Page */}

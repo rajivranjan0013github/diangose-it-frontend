@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import connectDB from '../db/connect.js';
 import { sendToToken, sendToTokens, sendToTopic } from '../utils/Notification.js';
 import { groupTimezonesByCountry, getCountryFromTimezone, tzToCountryMap } from '../../shared/countryMapper.js';
+import { fetchUserBigQueryEvents } from '../utils/bigquery.js';
 
 // Get the native MongoDB collections (no schemas needed, async to ensure DB connection is ready)
 const getCollections = async () => {
@@ -1116,3 +1117,293 @@ export const getActiveQuizUsersByDate = async (req, res) => {
         res.status(500).json({ error: 'Failed to fetch active quiz users for date' });
     }
 };
+
+/**
+ * GET /api/analytics/users/:userId/timeline
+ * Get unified chronological activity timeline (BigQuery + MongoDB)
+ */
+export const getUserTimeline = async (req, res) => {
+    try {
+        const { userId } = req.params;
+        const { users, gameplays, cases, quizzattempts } = await getCollections();
+
+        let objectId;
+        try {
+            if (mongoose.Types.ObjectId.isValid(userId)) {
+                objectId = new mongoose.Types.ObjectId(userId);
+            }
+        } catch { }
+
+        // Find user
+        const userQuery = objectId ? { $or: [{ _id: objectId }, { _id: userId }, { userId: userId }] } : { $or: [{ _id: userId }, { userId: userId }] };
+        const user = await users.findOne(userQuery);
+
+        if (!user) {
+            return res.status(404).json({ error: 'User not found' });
+        }
+
+        const userObjId = user._id;
+        const userStrId = user._id.toString();
+
+        // 1. Fetch all gameplays for user
+        const userGameplays = await gameplays
+            .find({ $or: [{ userId: userObjId }, { userId: userStrId }] })
+            .sort({ startedAt: -1 })
+            .toArray();
+
+        // 2. Fetch all quiz attempts
+        let userQuizzes = [];
+        if (quizzattempts) {
+            userQuizzes = await quizzattempts
+                .find({ $or: [{ userId: userObjId }, { userId: userStrId }] })
+                .sort({ timestamp: -1 })
+                .toArray();
+        }
+
+        // 3. Lookup case titles/chief complaints
+        const caseIds = [...new Set(userGameplays.map(g => g.caseId).filter(Boolean))];
+        const caseDocs = await cases.find({
+            $or: [
+                { caseId: { $in: caseIds } },
+                { _id: { $in: caseIds.filter(id => mongoose.Types.ObjectId.isValid(id)).map(id => new mongoose.Types.ObjectId(id)) } }
+            ]
+        }).project({ caseId: 1, _id: 1, title: 1, chiefComplaint: 1, category: 1 }).toArray();
+
+        const caseMap = new Map();
+        caseDocs.forEach(c => {
+            const label = c.title || c.chiefComplaint || 'Clinical Case';
+            if (c.caseId) caseMap.set(String(c.caseId), { title: label, category: c.category });
+            if (c._id) caseMap.set(String(c._id), { title: label, category: c.category });
+        });
+
+        // 4. Fetch BigQuery events
+        let bigQueryEvents = [];
+        try {
+            bigQueryEvents = await fetchUserBigQueryEvents(userStrId, 90);
+        } catch (bqErr) {
+            console.warn('[Timeline] BigQuery query failed:', bqErr.message);
+        }
+
+        // 5. Merge into unified event timeline
+        const timeline = [];
+
+        // Add Account Creation Event
+        timeline.push({
+            id: `acc_${user._id}`,
+            source: 'mongodb',
+            type: 'account',
+            eventName: 'user_registered',
+            title: 'Joined Diagnose It',
+            subtitle: `Account created via ${user.platform === 'android' ? 'Android' : (user.platform === 'ios' ? 'iOS' : 'Mobile')} (Google Sign-In)`,
+            status: 'completed',
+            timestamp: user.createdAt ? new Date(user.createdAt).toISOString() : new Date().toISOString(),
+            metadata: {
+                platform: user.platform,
+                gender: user.gender,
+                country: user.country || getCountryFromTimezone(user.timezone).country,
+                flag: user.flag || getCountryFromTimezone(user.timezone).flag
+            }
+        });
+
+        // Add MongoDB Gameplays
+        userGameplays.forEach(g => {
+            const caseInfo = (g.caseId && caseMap.get(String(g.caseId))) || { title: `Case #${g.caseId ? String(g.caseId).slice(0, 8) : 'Unknown'}`, category: 'General' };
+            const isComplete = g.status === 'completed';
+
+            let durationStr = null;
+            let durationSeconds = null;
+            if (g.startedAt && g.completedAt) {
+                const ms = new Date(g.completedAt) - new Date(g.startedAt);
+                if (ms > 0 && ms < 7200000) {
+                    durationSeconds = Math.floor(ms / 1000);
+                    const minutes = Math.floor(ms / 60000);
+                    const seconds = Math.floor((ms % 60000) / 1000);
+                    durationStr = `${minutes}m ${seconds}s`;
+                }
+            }
+
+            timeline.push({
+                id: `case_${g._id}`,
+                source: 'mongodb',
+                type: 'case',
+                eventName: isComplete ? 'case_completed' : 'case_started',
+                title: isComplete ? `Completed Case: ${caseInfo.title}` : `Started Case: ${caseInfo.title}`,
+                subtitle: isComplete
+                    ? `Score: ${g.score || 0}/100 • Duration: ${durationStr || 'N/A'} • Category: ${caseInfo.category || 'General'}`
+                    : `In-progress / Dropped off • Category: ${caseInfo.category || 'General'}`,
+                status: isComplete ? 'completed' : 'in_progress',
+                timestamp: (isComplete && g.completedAt) ? new Date(g.completedAt).toISOString() : (g.startedAt ? new Date(g.startedAt).toISOString() : new Date().toISOString()),
+                duration: durationStr,
+                durationSeconds,
+                score: g.score || 0,
+                metadata: {
+                    caseId: g.caseId,
+                    category: caseInfo.category,
+                    selections: g.selections || null,
+                    points: g.points || null,
+                    status: g.status
+                }
+            });
+        });
+
+        // Add MongoDB Quiz Attempts
+        userQuizzes.forEach(q => {
+            const timestamp = q.timestamp || q.createdAt || new Date().toISOString();
+            timeline.push({
+                id: `quiz_${q._id}`,
+                source: 'mongodb',
+                type: 'quiz',
+                eventName: 'quiz_answer_submitted',
+                title: q.isCorrect ? 'Quiz Answer: Correct' : 'Quiz Answer: Incorrect',
+                subtitle: `Selected Option #${(typeof q.selectedOption === 'number' ? q.selectedOption + 1 : 'N/A')}`,
+                status: q.isCorrect ? 'correct' : 'incorrect',
+                timestamp: new Date(timestamp).toISOString(),
+                metadata: {
+                    quizId: q.quizId,
+                    selectedOption: q.selectedOption,
+                    isCorrect: q.isCorrect
+                }
+            });
+        });
+
+        // Add BigQuery Screen Views, Paywall impressions, and Micro-clicks
+        bigQueryEvents.forEach(bqEvt => {
+            // Avoid duplicate completed case / quiz logs if already covered by MongoDB
+            if (bqEvt.eventName === 'case_completed' || bqEvt.eventName === 'case_submitted') {
+                return;
+            }
+            if (bqEvt.eventName === 'quiz_answer_submitted' && userQuizzes.length > 0) {
+                return;
+            }
+
+            // If BigQuery event has caseId, enrich title
+            if (bqEvt.metadata?.caseId && caseMap.has(String(bqEvt.metadata.caseId))) {
+                const cInfo = caseMap.get(String(bqEvt.metadata.caseId));
+                if (bqEvt.eventName === 'case_started') {
+                    bqEvt.title = `Started Case: ${cInfo.title}`;
+                    bqEvt.subtitle = `Category: ${cInfo.category} • Entry: ${bqEvt.metadata.entryPoint || 'Home'}`;
+                }
+            }
+
+            timeline.push(bqEvt);
+        });
+
+        // Sort entire unified timeline chronologically (newest first)
+        timeline.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+        // Deduplicate rapid identical screen views within 3 seconds
+        const dedupedTimeline = [];
+        timeline.forEach((evt) => {
+            if (dedupedTimeline.length === 0) {
+                dedupedTimeline.push(evt);
+                return;
+            }
+            const last = dedupedTimeline[dedupedTimeline.length - 1];
+            const isSameScreen = evt.type === 'screen' && last.type === 'screen' && evt.title === last.title;
+            const diffSeconds = Math.abs(new Date(evt.timestamp).getTime() - new Date(last.timestamp).getTime()) / 1000;
+            if (isSameScreen && diffSeconds < 3) {
+                return; // Skip duplicate screen trigger
+            }
+            dedupedTimeline.push(evt);
+        });
+
+        // 6. Group into Sessions (events within 30 min of each other)
+        const sessions = [];
+        let currentSessionEvents = [];
+
+        // Process in chronological ascending order for session grouping
+        const chronological = [...dedupedTimeline].sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+
+        chronological.forEach((evt) => {
+            if (currentSessionEvents.length === 0) {
+                currentSessionEvents.push(evt);
+            } else {
+                const prevEvt = currentSessionEvents[currentSessionEvents.length - 1];
+                const diffMinutes = (new Date(evt.timestamp).getTime() - new Date(prevEvt.timestamp).getTime()) / 60000;
+
+                if (diffMinutes <= 30 && (!evt.sessionId || !prevEvt.sessionId || evt.sessionId === prevEvt.sessionId)) {
+                    currentSessionEvents.push(evt);
+                } else {
+                    // Close previous session
+                    sessions.push(createSessionObj(currentSessionEvents, sessions.length + 1));
+                    currentSessionEvents = [evt];
+                }
+            }
+        });
+
+        if (currentSessionEvents.length > 0) {
+            sessions.push(createSessionObj(currentSessionEvents, sessions.length + 1));
+        }
+
+        // Reverse sessions to show newest first
+        sessions.reverse();
+
+        // 7. Calculate Stats
+        const completedCasesCount = userGameplays.filter(g => g.status === 'completed').length;
+        const totalCasesCount = userGameplays.length;
+        const quizzesAttemptedCount = userQuizzes.length || timeline.filter(t => t.type === 'quiz').length;
+        const correctQuizzesCount = userQuizzes.filter(q => q.isCorrect).length;
+        const quizAccuracy = quizzesAttemptedCount > 0 ? `${Math.round((correctQuizzesCount / quizzesAttemptedCount) * 100)}%` : 'N/A';
+        const paywallsSeenCount = timeline.filter(t => t.type === 'paywall').length;
+        const totalPlaytimeMinutes = Math.round(
+            userGameplays.reduce((sum, g) => {
+                if (g.startedAt && g.completedAt) {
+                    const diff = (new Date(g.completedAt) - new Date(g.startedAt)) / 60000;
+                    return sum + (diff > 0 && diff < 120 ? diff : 0);
+                }
+                return sum;
+            }, 0)
+        );
+
+        const countryInfo = getCountryFromTimezone(user.timezone);
+
+        res.json({
+            user: {
+                _id: user._id,
+                name: user.name,
+                email: user.email,
+                gender: user.gender,
+                platform: user.platform,
+                isPremium: user.isPremium,
+                hasFcmToken: Boolean(user.fcmToken),
+                timezone: user.timezone,
+                country: user.country || countryInfo.country,
+                flag: user.flag || countryInfo.flag,
+                createdAt: user.createdAt
+            },
+            stats: {
+                totalActivities: dedupedTimeline.length,
+                totalSessions: sessions.length,
+                casesPlayed: totalCasesCount,
+                casesCompleted: completedCasesCount,
+                quizzesAttempted: quizzesAttemptedCount,
+                quizAccuracy,
+                paywallsSeen: paywallsSeenCount,
+                totalPlaytimeMinutes
+            },
+            sessions,
+            timeline: dedupedTimeline
+        });
+    } catch (error) {
+        console.error('Error in getUserTimeline:', error);
+        res.status(500).json({ error: 'Failed to fetch user timeline' });
+    }
+};
+
+function createSessionObj(events, sessionIndex) {
+    const startTime = events[0].timestamp;
+    const endTime = events[events.length - 1].timestamp;
+    const durationMs = new Date(endTime).getTime() - new Date(startTime).getTime();
+    const durationMinutes = Math.max(1, Math.round(durationMs / 60000));
+
+    return {
+        sessionNumber: sessionIndex,
+        sessionId: events[0].sessionId || `sess_${sessionIndex}`,
+        startTime,
+        endTime,
+        durationMinutes,
+        durationFormatted: durationMinutes < 60 ? `${durationMinutes}m` : `${Math.floor(durationMinutes / 60)}h ${durationMinutes % 60}m`,
+        totalEvents: events.length,
+        events: [...events].reverse() // newest event first inside session
+    };
+}

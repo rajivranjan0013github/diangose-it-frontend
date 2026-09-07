@@ -1,4 +1,4 @@
-import { AnalyticsSummary, User, UserDetails, Case, Category, SendNotificationRequest, DemographyData, CampaignFilters, CampaignUsersResponse, CampaignSendResponse } from './types';
+import { AnalyticsSummary, User, UserDetails, UserTimelineResponse, Case, Category, SendNotificationRequest, DemographyData, CampaignFilters, CampaignUsersResponse, CampaignSendResponse } from './types';
 
 const API_URL = '/api/analytics';
 
@@ -109,6 +109,14 @@ export const fetchUserDetails = async (userId: string): Promise<UserDetails> => 
     const response = await secureFetch(`${API_URL}/users/${userId}`);
     if (!response.ok) {
         throw new Error('Failed to fetch user details');
+    }
+    return response.json();
+};
+
+export const fetchUserTimeline = async (userId: string): Promise<UserTimelineResponse> => {
+    const response = await secureFetch(`${API_URL}/users/${userId}/timeline`);
+    if (!response.ok) {
+        throw new Error('Failed to fetch user timeline');
     }
     return response.json();
 };

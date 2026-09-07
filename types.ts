@@ -195,3 +195,84 @@ export interface CampaignSendResponse {
   failureCount: number;
   invalidTokensRemoved: number;
 }
+
+export type TimelineEventType = 'screen' | 'case' | 'quiz' | 'paywall' | 'account' | 'notification';
+export type TimelineEventStatus = 'completed' | 'in_progress' | 'correct' | 'incorrect' | 'cancelled' | 'viewed';
+
+export interface TimelineEvent {
+  id: string;
+  source?: 'bigquery' | 'mongodb';
+  type: TimelineEventType;
+  eventName?: string;
+  title: string;
+  subtitle?: string;
+  status: TimelineEventStatus;
+  timestamp: string;
+  sessionId?: string | null;
+  duration?: string | null;
+  durationSeconds?: number | null;
+  score?: number;
+  metadata?: {
+    screenName?: string;
+    caseId?: string;
+    quizId?: string;
+    categoryId?: string;
+    departmentId?: string;
+    trigger?: string;
+    surface?: string;
+    packageId?: string;
+    productId?: string;
+    selectedCount?: number;
+    isCorrect?: boolean;
+    isPremium?: boolean;
+    os?: string;
+    deviceModel?: string;
+    country?: string;
+    city?: string;
+    flag?: string;
+    gender?: string;
+    platform?: string;
+    selections?: any;
+    points?: any;
+    status?: string;
+  };
+}
+
+export interface UserSession {
+  sessionNumber: number;
+  sessionId: string;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+  durationFormatted: string;
+  totalEvents: number;
+  events: TimelineEvent[];
+}
+
+export interface UserTimelineResponse {
+  user: {
+    _id: string;
+    name: string;
+    email: string;
+    gender: string;
+    platform: string;
+    isPremium: boolean;
+    hasFcmToken: boolean;
+    timezone: string | null;
+    country?: string;
+    flag?: string;
+    createdAt: string;
+  };
+  stats: {
+    totalActivities: number;
+    totalSessions: number;
+    casesPlayed: number;
+    casesCompleted: number;
+    quizzesAttempted: number;
+    quizAccuracy: string;
+    paywallsSeen: number;
+    totalPlaytimeMinutes: number;
+  };
+  sessions: UserSession[];
+  timeline: TimelineEvent[];
+}
