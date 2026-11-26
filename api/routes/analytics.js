@@ -2,6 +2,7 @@ import express from 'express';
 import {
     getSummary,
     getUserTrend,
+    getUserJoinsByPeriod,
     getGameplayTrend,
     getRecentUsers,
     getTimezoneDistribution,
@@ -35,6 +36,9 @@ router.get('/summary', getSummary);
 
 // User join trend over time
 router.get('/users/trend', getUserTrend);
+
+// User joins grouped by week / month / year
+router.get('/users/joins', getUserJoinsByPeriod);
 
 // Gameplay activity trend
 router.get('/gameplays/trend', getGameplayTrend);

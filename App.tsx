@@ -40,8 +40,8 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, AreaChart, Area, BarChart, Bar, ReferenceLine
 } from 'recharts';
-import { fetchSummary, fetchRecentUsers, fetchPaginatedUsers, PaginatedUsersResponse, fetchUserDetails, sendNotification, sendNotificationByTopic, fetchCases, fetchCategories, fetchCasesByCategory, fetchActiveUsersByDate, fetchActiveQuizUsersByDate, ActiveUsersByDateResponse, fetchDemographyData, formatJoinedDate } from './api';
-import { TimeRange, AnalyticsSummary, User, UserDetails, Case, Category, SendNotificationRequest, DemographyData } from './types';
+import { fetchSummary, fetchRecentUsers, fetchPaginatedUsers, PaginatedUsersResponse, fetchUserDetails, sendNotification, sendNotificationByTopic, fetchCases, fetchCategories, fetchCasesByCategory, fetchActiveUsersByDate, fetchActiveQuizUsersByDate, ActiveUsersByDateResponse, fetchDemographyData, formatJoinedDate, fetchUserJoinsByPeriod } from './api';
+import { TimeRange, AnalyticsSummary, User, UserDetails, Case, Category, SendNotificationRequest, DemographyData, JoinGranularity, JoinPeriodResponse } from './types';
 import { GlobalReach } from './components/GlobalReach';
 import { CountryUserList } from './components/CountryUserList';
 import { NotificationCampaign } from './components/NotificationCampaign';
@@ -135,6 +135,12 @@ export default function App() {
   const [customStart, setCustomStart] = useState(thirtyDaysAgoStr);
   const [customEnd, setCustomEnd] = useState(todayStr);
   const [isCustomMode, setIsCustomMode] = useState(false);
+
+  // User Joins chart grouping (day / week / month / year)
+  const [joinGranularity, setJoinGranularity] = useState<JoinGranularity>('day');
+  const [joinPeriodData, setJoinPeriodData] = useState<JoinPeriodResponse | null>(null);
+  const [joinPeriodLoading, setJoinPeriodLoading] = useState(false);
+  const [joinPeriodError, setJoinPeriodError] = useState<string | null>(null);
 
   // State for API data
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
@@ -242,6 +248,31 @@ export default function App() {
     };
     loadData();
   }, [timeRange, isAuthenticated]);
+
+  // Fetch weekly / monthly / yearly join buckets when that view is selected
+  useEffect(() => {
+    if (!isAuthenticated || joinGranularity === 'day') return;
+    let cancelled = false;
+    const range = typeof timeRange === 'object' && timeRange?.startDate && timeRange?.endDate
+      ? { startDate: timeRange.startDate, endDate: timeRange.endDate }
+      : undefined;
+    setJoinPeriodLoading(true);
+    setJoinPeriodError(null);
+    fetchUserJoinsByPeriod(joinGranularity, range)
+      .then(data => { if (!cancelled) setJoinPeriodData(data); })
+      .catch((err: any) => {
+        if (cancelled) return;
+        if (err.message === 'Unauthorized') {
+          setIsAuthenticated(false);
+          setAuthError(true);
+        } else {
+          setJoinPeriodError('Failed to load user joins.');
+        }
+        console.error(err);
+      })
+      .finally(() => { if (!cancelled) setJoinPeriodLoading(false); });
+    return () => { cancelled = true; };
+  }, [joinGranularity, timeRange, isAuthenticated]);
 
   useEffect(() => {
     const handleUnauthorized = () => {
@@ -914,25 +945,78 @@ export default function App() {
                 <div className="grid grid-cols-1 gap-8">
                   {/* Join Graph */}
                   {(() => {
-                    const totalJoinCount = summary.joinTrend?.reduce((acc, curr) => acc + curr.count, 0) || 0;
-                    const avgJoinsVal = summary.joinTrend?.length ? parseFloat((totalJoinCount / summary.joinTrend.length).toFixed(1)) : 0;
+                    const isDaily = joinGranularity === 'day';
+                    const periodData = !isDaily && joinPeriodData?.granularity === joinGranularity ? joinPeriodData.data : [];
+                    const chartData = isDaily
+                      ? (summary.joinTrend || []).map(d => ({ ...d, label: d.date }))
+                      : periodData;
+                    // Average only over complete periods so the current (partial) week/month/year doesn't drag it down
+                    const avgSource = isDaily ? chartData : (periodData.filter(b => !b.partial).length ? periodData.filter(b => !b.partial) : periodData);
+                    const totalJoinCount = avgSource.reduce((acc, curr: any) => acc + curr.count, 0);
+                    const avgJoinsVal = avgSource.length ? parseFloat((totalJoinCount / avgSource.length).toFixed(1)) : 0;
+                    const unit = { day: 'day', week: 'week', month: 'month', year: 'year' }[joinGranularity];
+                    const avgTitle = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' }[joinGranularity];
+                    const isCustomRange = typeof timeRange === 'object';
+                    const windowLabel = isDaily
+                      ? null
+                      : isCustomRange
+                        ? `${timeRange.startDate} to ${timeRange.endDate}`
+                        : { week: 'Last 12 weeks', month: 'Last 12 months', year: 'All time' }[joinGranularity as 'week' | 'month' | 'year'];
+                    const formatTick = (val: string) => {
+                      if (isDaily) return val.split('-').slice(2).join('/');
+                      if (joinGranularity === 'week') return val.replace(/, \d{4}$/, '');
+                      if (joinGranularity === 'month') return val.replace(/ (\d{2})(\d{2})$/, " '$2");
+                      return val;
+                    };
+                    const tooltipLabel = (label: string, payload: any[]) => {
+                      const item = payload?.[0]?.payload;
+                      if (isDaily || !item) return label;
+                      const range = item.start === item.end ? item.start : `${item.start} → ${item.end}`;
+                      const prefix = joinGranularity === 'week' ? `Week of ${label}` : label;
+                      return `${prefix} (${range}${item.partial ? ', partial' : ''})`;
+                    };
                     return (
                       <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
                           <div className="flex items-center gap-2">
                             <Calendar className="w-5 h-5 text-indigo-500" />
                             <h3 className="font-bold text-slate-800">User Joins</h3>
+                            {windowLabel && (
+                              <span className="text-xs font-semibold text-slate-400">· {windowLabel}</span>
+                            )}
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5" role="tablist" aria-label="Group user joins by">
+                              {(['day', 'week', 'month', 'year'] as JoinGranularity[]).map(g => (
+                                <button
+                                  key={g}
+                                  role="tab"
+                                  aria-selected={joinGranularity === g}
+                                  onClick={() => setJoinGranularity(g)}
+                                  className={`px-3 py-1 text-xs font-bold rounded-md transition-colors cursor-pointer ${joinGranularity === g ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                                >
+                                  {{ day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' }[g]}
+                                </button>
+                              ))}
+                            </div>
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                              <span>Daily Avg:</span>
-                              <span className="text-amber-800 font-extrabold">{avgJoinsVal} users/day</span>
+                              <span>{avgTitle} Avg:</span>
+                              <span className="text-amber-800 font-extrabold">{avgJoinsVal} users/{unit}</span>
                             </span>
                           </div>
                         </div>
-                        <div className="h-64">
+                        <div className="h-64 relative">
+                          {!isDaily && joinPeriodLoading && (
+                            <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/60 text-xs font-semibold text-slate-500">
+                              Loading…
+                            </div>
+                          )}
+                          {!isDaily && joinPeriodError && !joinPeriodLoading ? (
+                            <div className="h-full flex items-center justify-center text-sm text-rose-500">{joinPeriodError}</div>
+                          ) : (
                           <ResponsiveContainer width="100%" height="100%">
-                            <AreaChart data={summary.joinTrend}>
+                            {isDaily ? (
+                            <AreaChart data={chartData}>
                               <defs>
                                 <linearGradient id="colorJoins" x1="0" y1="0" x2="0" y2="1">
                                   <stop offset="5%" stopColor="#6366f1" stopOpacity={0.1} />
@@ -941,12 +1025,12 @@ export default function App() {
                               </defs>
                               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                               <XAxis
-                                dataKey="date"
+                                dataKey="label"
                                 stroke="#94a3b8"
                                 fontSize={10}
                                 tickLine={false}
                                 axisLine={false}
-                                tickFormatter={(val) => val.split('-').slice(2).join('/')}
+                                tickFormatter={formatTick}
                                 minTickGap={timeRange > 30 ? 40 : 20}
                               />
                               <YAxis stroke="#94a3b8" fontSize={10} tickLine={false} axisLine={false} />
@@ -973,8 +1057,46 @@ export default function App() {
                                 animationDuration={1500}
                               />
                             </AreaChart>
+                            ) : (
+                            <BarChart data={chartData}>
+                              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                              <XAxis
+                                dataKey="label"
+                                stroke="#94a3b8"
+                                fontSize={10}
+                                tickLine={false}
+                                axisLine={false}
+                                tickFormatter={formatTick}
+                                minTickGap={10}
+                              />
+                              <YAxis stroke="#94a3b8" fontSize={10} tickLine={false} axisLine={false} allowDecimals={false} />
+                              <Tooltip
+                                cursor={{ fill: '#f8fafc' }}
+                                contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+                                labelClassName="font-bold text-slate-800 text-xs"
+                                labelFormatter={tooltipLabel as any}
+                              />
+                              {avgJoinsVal > 0 && (
+                                <ReferenceLine
+                                  y={avgJoinsVal}
+                                  stroke="#f59e0b"
+                                  strokeDasharray="4 4"
+                                  strokeWidth={2}
+                                />
+                              )}
+                              <Bar dataKey="count" name="New Users" radius={[6, 6, 0, 0]} maxBarSize={56} animationDuration={800}>
+                                {(chartData as any[]).map((entry: any) => (
+                                  <Cell key={entry.key} fill="#6366f1" fillOpacity={entry.partial ? 0.45 : 1} />
+                                ))}
+                              </Bar>
+                            </BarChart>
+                            )}
                           </ResponsiveContainer>
+                          )}
                         </div>
+                        {!isDaily && periodData.some(b => b.partial) && (
+                          <p className="text-xs text-slate-400 text-center mt-2">Lighter bars are periods still in progress (or cut off by the selected range) and are left out of the average.</p>
+                        )}
                       </div>
                     );
                   })()}

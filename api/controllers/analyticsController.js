@@ -1407,3 +1407,136 @@ function createSessionObj(events, sessionIndex) {
         events: [...events].reverse() // newest event first inside session
     };
 }
+
+// ---- User joins grouped by week / month / year ----
+const JOIN_GRANULARITIES = ['week', 'month', 'year'];
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const parseDay = (ds) => new Date(`${ds}T00:00:00Z`);
+const formatDay = (d) => d.toISOString().split('T')[0];
+const addDays = (ds, n) => {
+    const d = parseDay(ds);
+    d.setUTCDate(d.getUTCDate() + n);
+    return formatDay(d);
+};
+
+// Same format as MongoDB's '%G-W%V' (ISO week, Monday start)
+const isoWeekKey = (ds) => {
+    const d = parseDay(ds);
+    const dayNum = (d.getUTCDay() + 6) % 7;
+    d.setUTCDate(d.getUTCDate() - dayNum + 3); // Thursday of this week
+    const year = d.getUTCFullYear();
+    const firstThursday = new Date(Date.UTC(year, 0, 4));
+    firstThursday.setUTCDate(firstThursday.getUTCDate() - ((firstThursday.getUTCDay() + 6) % 7) + 3);
+    const week = 1 + Math.round((d - firstThursday) / (7 * 864e5));
+    return `${year}-W${String(week).padStart(2, '0')}`;
+};
+
+const bucketKey = (ds, granularity) => {
+    if (granularity === 'week') return isoWeekKey(ds);
+    if (granularity === 'month') return ds.slice(0, 7);
+    return ds.slice(0, 4);
+};
+
+const bucketLabel = (startDs, granularity) => {
+    const [y, m, d] = startDs.split('-').map(Number);
+    if (granularity === 'week') return `${MONTH_NAMES[m - 1]} ${d}, ${y}`;
+    if (granularity === 'month') return `${MONTH_NAMES[m - 1]} ${y}`;
+    return String(y);
+};
+
+/**
+ * GET /api/analytics/users/joins?granularity=week|month|year[&startDate=YYYY-MM-DD&endDate=YYYY-MM-DD]
+ * User joins grouped into weekly, monthly or yearly buckets (IST).
+ * Without a date range: week = last 12 weeks, month = last 12 months, year = all time.
+ */
+export const getUserJoinsByPeriod = async (req, res) => {
+    try {
+        const { granularity, startDate: reqStartDate, endDate: reqEndDate } = req.query;
+        if (!JOIN_GRANULARITIES.includes(granularity)) {
+            return res.status(400).json({ error: `granularity must be one of: ${JOIN_GRANULARITIES.join(', ')}` });
+        }
+        const rangeError = validateDateRange(reqStartDate, reqEndDate);
+        if (rangeError) return res.status(400).json({ error: rangeError });
+
+        const { users } = await getCollections();
+        const today = getDateString(new Date());
+        let startDs, endDs;
+
+        if (reqStartDate && reqEndDate) {
+            startDs = reqStartDate;
+            endDs = reqEndDate > today ? today : reqEndDate;
+            if (startDs > endDs) startDs = endDs;
+        } else {
+            endDs = today;
+            if (granularity === 'week') {
+                const dayNum = (parseDay(today).getUTCDay() + 6) % 7;
+                startDs = addDays(today, -dayNum - 7 * 11);
+            } else if (granularity === 'month') {
+                const d = parseDay(`${today.slice(0, 7)}-01`);
+                d.setUTCMonth(d.getUTCMonth() - 11);
+                startDs = formatDay(d);
+            } else {
+                const first = await users.find({ createdAt: { $type: 'date' } }, { projection: { createdAt: 1 } })
+                    .sort({ createdAt: 1 }).limit(1).toArray();
+                startDs = first[0]?.createdAt ? getDateString(first[0].createdAt) : today;
+            }
+        }
+
+        const format = granularity === 'week' ? '%G-W%V' : granularity === 'month' ? '%Y-%m' : '%Y';
+        const rows = await users.aggregate([
+            {
+                $match: {
+                    createdAt: {
+                        $gte: new Date(`${startDs}T00:00:00.000+05:30`),
+                        $lte: new Date(`${endDs}T23:59:59.999+05:30`)
+                    }
+                }
+            },
+            {
+                $group: {
+                    _id: { $dateToString: { format, date: '$createdAt', timezone: '+05:30' } },
+                    count: { $sum: 1 }
+                }
+            }
+        ]).toArray();
+        const counts = new Map(rows.map(r => [r._id, r.count]));
+
+        // Build every bucket in the range (including empty ones), clipped to the range
+        const buckets = [];
+        let current = null;
+        for (let ds = startDs; ds <= endDs; ds = addDays(ds, 1)) {
+            const key = bucketKey(ds, granularity);
+            if (!current || current.key !== key) {
+                current = { key, start: ds, end: ds, days: 0 };
+                buckets.push(current);
+            }
+            current.end = ds;
+            current.days += 1;
+        }
+
+        const fullLength = (b) => {
+            if (granularity === 'week') return 7;
+            const [y, m] = b.start.split('-').map(Number);
+            if (granularity === 'month') return new Date(Date.UTC(y, m, 0)).getUTCDate();
+            return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 366 : 365;
+        };
+
+        res.json({
+            granularity,
+            startDate: startDs,
+            endDate: endDs,
+            data: buckets.map(b => ({
+                key: b.key,
+                label: bucketLabel(b.start, granularity),
+                start: b.start,
+                end: b.end,
+                count: counts.get(b.key) || 0,
+                partial: b.days < fullLength(b)
+            }))
+        });
+    } catch (error) {
+        console.error('Error in getUserJoinsByPeriod:', error);
+        res.status(500).json({ error: 'Failed to fetch user joins' });
+    }
+};

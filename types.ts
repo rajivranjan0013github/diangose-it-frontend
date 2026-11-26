@@ -276,3 +276,21 @@ export interface UserTimelineResponse {
   sessions: UserSession[];
   timeline: TimelineEvent[];
 }
+
+export type JoinGranularity = 'day' | 'week' | 'month' | 'year';
+
+export interface JoinPeriodBucket {
+  key: string;
+  label: string;
+  start: string;
+  end: string;
+  count: number;
+  partial: boolean;
+}
+
+export interface JoinPeriodResponse {
+  granularity: Exclude<JoinGranularity, 'day'>;
+  startDate: string;
+  endDate: string;
+  data: JoinPeriodBucket[];
+}

@@ -1,4 +1,4 @@
-import { AnalyticsSummary, User, UserDetails, UserTimelineResponse, Case, Category, SendNotificationRequest, DemographyData, CampaignFilters, CampaignUsersResponse, CampaignSendResponse } from './types';
+import { AnalyticsSummary, User, UserDetails, UserTimelineResponse, Case, Category, SendNotificationRequest, DemographyData, CampaignFilters, CampaignUsersResponse, CampaignSendResponse, JoinGranularity, JoinPeriodResponse } from './types';
 
 const API_URL = '/api/analytics';
 
@@ -46,6 +46,22 @@ export const fetchUserTrend = async (days: number) => {
     const response = await secureFetch(`${API_URL}/users/trend?days=${days}`);
     if (!response.ok) {
         throw new Error('Failed to fetch user trend');
+    }
+    return response.json();
+};
+
+export const fetchUserJoinsByPeriod = async (
+    granularity: Exclude<JoinGranularity, 'day'>,
+    range?: { startDate: string; endDate: string }
+): Promise<JoinPeriodResponse> => {
+    const params = new URLSearchParams({ granularity });
+    if (range?.startDate && range?.endDate) {
+        params.set('startDate', range.startDate);
+        params.set('endDate', range.endDate);
+    }
+    const response = await secureFetch(`${API_URL}/users/joins?${params.toString()}`);
+    if (!response.ok) {
+        throw new Error('Failed to fetch user joins');
     }
     return response.json();
 };
